@@ -77,6 +77,47 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
 .btn:disabled{opacity:.45;cursor:default}
 .actions .btn{flex:1}
 
+/* Beranda: daftar pindaian per tanggal */
+.mode-row{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.mode-row>span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.day{display:flex;align-items:baseline;gap:8px;margin:20px 0 8px;font-size:14px;font-weight:700}
+.day small{font-weight:400;color:var(--muted);font-size:12px}
+.docs{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.docs li+li{border-top:1px solid var(--line)}
+.doc{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;padding:10px 12px;text-align:left;min-height:76px}
+.doc img{width:42px;height:56px;object-fit:cover;object-position:top;background:#fff;border:1px solid var(--line);border-radius:4px;flex:none}
+.doc .t{flex:1;min-width:0}
+.doc b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.doc .m{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.doc .tick{width:24px;height:24px;border:2px solid var(--line);border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;color:transparent}
+.doc[aria-pressed="true"]{background:var(--accent-soft)}
+.doc[aria-pressed="true"] .tick{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.back{display:inline-flex;align-items:center;gap:4px;background:none;border:0;padding:8px 8px 8px 0;font-weight:600;font-size:16px}
+.btn.danger{color:var(--danger)}
+.btn.danger.armed{background:var(--danger);border-color:var(--danger);color:#fff}
+
+/* Kamera dengan deteksi halaman */
+.cam{position:fixed;inset:0;z-index:18;background:#000;color:#fff;display:flex;flex-direction:column;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.cam-head{display:flex;align-items:center;gap:10px;padding:10px 14px}
+.cam-head .seg{flex:1;border-color:#3a4553}
+.cam-head .seg button{background:#18202a;color:#e8edf2;border-color:#3a4553;padding:9px 4px}
+.cam-head .seg button[aria-pressed="true"]{background:#e8edf2;color:#0c1015}
+.cam-view{flex:1;position:relative;min-height:0;overflow:hidden}
+.cam-view video,.cam-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cam-msg{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(0,0,0,.72);padding:8px 14px;border-radius:999px;font-size:14px;white-space:nowrap}
+.cam-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.cam-flash.on{animation:kilat .3s}
+@keyframes kilat{0%{opacity:.8}100%{opacity:0}}
+.cam-foot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:14px}
+.shutter{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:none;padding:5px}
+.shutter i{display:block;width:100%;height:100%;border-radius:50%;background:#fff}
+.shutter:disabled{opacity:.45}
+.cam-foot .ghost[aria-pressed="true"]{background:#e8edf2;color:#0c1015;font-weight:600}
+.cam-foot .ghost{min-height:48px;justify-self:start}
+.cam-done{justify-self:end;display:flex;align-items:center;gap:8px;background:#5d9ce2;color:#0b1420;border:0;border-radius:10px;min-height:48px;padding:6px 12px;font-weight:600}
+.cam-done img{width:27px;height:36px;object-fit:cover;object-position:top;border-radius:3px;background:#fff}
+
 /* Editor */
 .editor{position:fixed;inset:0;z-index:20;background:var(--stage);color:var(--stage-ink);display:flex;flex-direction:column;
   padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -137,33 +178,43 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
 
 <header class="top">
   <div class="top-row">
-    <h1>PindaiDok</h1>
+    <h1 id="appName">PindaiDok</h1>
+    <button class="back" id="btnBack" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Kembali</button>
     <span class="count" id="count">0 halaman</span>
     <span class="sp"></span>
     <button class="theme-btn" id="btnTheme" aria-label="Ganti tema tampilan"></button>
-    <button class="link-btn" id="btnClear" hidden>Hapus semua</button>
+    <button class="link-btn" id="btnPick" hidden>Pilih</button>
+    <button class="link-btn" id="btnClear" hidden>Hapus</button>
   </div>
-  <nav class="tabs"><a href="./" aria-current="page">Scan</a><a href="edit.html">Edit PDF</a><a href="riwayat.html">Riwayat</a></nav>
+  <nav class="tabs" id="tabs"><a href="./" aria-current="page">Scan</a><a href="edit.html">Edit PDF</a><a href="riwayat.html">Riwayat</a></nav>
 </header>
 
 <main>
-  <div class="name-row">
+  <div class="mode-row" id="modeRow"><span>Cara pindai</span>
+    <div class="seg segMode"><button data-m="tunggal">Tunggal<small>1 foto = 1 file</small></button><button data-m="banyak">Banyak<small>semua foto jadi 1 file</small></button></div>
+  </div>
+  <div id="home"></div>
+  <div class="name-row" id="nameRow" hidden>
     <label for="fname">Nama file</label>
     <input id="fname" autocomplete="off" spellcheck="false">
   </div>
   <div class="empty" id="empty">
-    <b>Belum ada halaman</b>
+    <b>Belum ada pindaian</b>
     Foto dokumen dengan tombol <strong>Kamera</strong>, atau ambil dari <strong>Galeri</strong>.
     <ol>
       <li>Letakkan kertas di alas yang lebih gelap dari kertas.</li>
-      <li>Tepi kertas dideteksi otomatis, bisa digeser manual.</li>
-      <li>Pilih filter, lalu ekspor ke PDF A4 atau gambar.</li>
+      <li>Kamera mengenali halaman dan memotret sendiri saat HP diam.</li>
+      <li>Hasil tersimpan per tanggal. Buka, lalu ekspor ke PDF A4 atau gambar.</li>
     </ol>
   </div>
   <ol class="grid" id="grid"></ol>
 </main>
 
-<nav class="actions">
+<nav class="actions" id="pickBar" hidden>
+  <button class="btn" id="pickMerge">Gabung jadi 1 file</button>
+  <button class="btn danger" id="pickDel">Hapus</button>
+</nav>
+<nav class="actions" id="mainBar">
   <button class="btn primary" id="btnCam"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Kamera</button>
   <button class="btn" id="btnGal"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>Galeri</button>
   <button class="btn" id="btnExport" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Ekspor</button>
@@ -173,6 +224,21 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
 <input type="file" id="inGal" accept="image/*" multiple hidden>
 
 <!-- Editor -->
+<section class="cam" id="cam" hidden aria-label="Kamera pindai">
+  <div class="cam-head">
+    <button class="ghost" id="camClose">Batal</button>
+    <div class="seg segMode"><button data-m="tunggal">Tunggal</button><button data-m="banyak">Banyak</button></div>
+    <button class="ghost" id="camTorch" aria-pressed="false" hidden>Senter</button>
+  </div>
+  <div class="cam-view" id="camView"><video id="camVid" playsinline muted autoplay></video><canvas id="camOv"></canvas>
+    <div class="cam-flash" id="camFlash"></div><div class="cam-msg" id="camMsg" role="status">Membuka kamera…</div></div>
+  <div class="cam-foot">
+    <button class="ghost" id="camAuto" aria-pressed="true">Otomatis</button>
+    <button class="shutter" id="camShot" aria-label="Potret"><i></i></button>
+    <button class="cam-done" id="camDone" hidden><img alt="" id="camThumb"><span id="camCount"></span></button>
+  </div>
+</section>
+
 <section class="editor" id="editor" hidden aria-label="Edit halaman">
   <div class="ed-head">
     <button class="ghost" id="edCancel">Batal</button>
@@ -190,6 +256,7 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
   <div class="ed-foot">
     <button class="btn" id="edBack" hidden>Kembali</button>
     <button class="btn" id="edSaveMore" hidden>Simpan + foto lagi</button>
+    <button class="btn" id="edAll" hidden>Filter ke semua</button>
     <button class="btn primary" id="edNext">Lanjut</button>
   </div>
 </section>
@@ -277,14 +344,17 @@ const DB = {
     }catch(e){ res(false); } }); },
   tx(mode){ return this.db.transaction('pages', mode).objectStore('pages'); },
   req(r){ return new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); },
-  async put(p){ if(!this.db) return; const {id,orig,out,w,h,corners,rot,filter} = p; try{ await this.req(this.tx('readwrite').put({id,orig,out,w,h,corners,rot,filter})); }catch(e){ console.warn(e); } },
+  async put(p){ if(!this.db) return; const {id,orig,out,w,h,corners,rot,filter,doc} = p; try{ await this.req(this.tx('readwrite').put({id,orig,out,w,h,corners,rot,filter,doc})); }catch(e){ console.warn(e); toast('Halaman gagal disimpan. Ruang HP mungkin penuh.', 5000); } },
   async del(id){ if(!this.db) return; try{ await this.req(this.tx('readwrite').delete(id)); }catch(e){} },
   async clear(){ if(!this.db) return; try{ await this.req(this.tx('readwrite').clear()); }catch(e){} },
   async all(){ if(!this.db) return []; try{ return await this.req(this.tx('readonly').getAll()); }catch(e){ return []; } }
 };
 
 /* ====== State ====== */
-let pages = [];               // {id, orig, out, w, h, corners, rot, filter, url}
+let docs = [];                // pindaian: {id, name, t (waktu), pages:[{id, orig, out, w, h, corners, rot, filter, doc, url}]}
+let cur = null;               // pindaian yang sedang dibuka; null = beranda
+let pages = [];               // halaman milik pindaian yang dibuka (rujukan ke cur.pages)
+let mode = LS.get('mode', 'banyak')==='tunggal' ? 'tunggal' : 'banyak';
 let defFilter = LS.get('filter', 'tajam');
 if (defFilter==='asli' || !FILTER_NAMES[defFilter]) defFilter='tajam';   // scan baru selalu memakai filter, bukan foto asli
 let exportOpt = Object.assign({fmt:'pdf', q:'sedang', margin:false, layout:'biasa', foto:'3x4', jumlah:'8', maxKB:500}, LS.get('export', {}));
@@ -304,7 +374,19 @@ async function loadBitmap(blob){
 function closeBmp(b){ if(b && b.close) b.close(); }
 function fmtSize(n){ return n>1048576 ? (n/1048576).toFixed(1).replace('.',',')+' MB' : Math.max(1,Math.round(n/1024))+' KB'; }
 function safeName(s){ return (s||'Scan').trim().replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').slice(0,80) || 'Scan'; }
-function today(){ const d=new Date(), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; }
+const BLN=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'], HARI=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+const jam=(t,sep='.')=>{ const d=new Date(t), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+sep+p(d.getMinutes()); };
+const dayKey=t=>{ const d=new Date(t); return d.getFullYear()*10000+d.getMonth()*100+d.getDate(); };
+function dayLabel(t){
+  const d=new Date(t), y=new Date(); y.setDate(y.getDate()-1);
+  const tgl=`${d.getDate()} ${BLN[d.getMonth()]} ${d.getFullYear()}`;
+  return dayKey(t)===dayKey(Date.now()) ? ['Hari ini',tgl] : dayKey(t)===dayKey(y) ? ['Kemarin',tgl] : [`${HARI[d.getDay()]}, ${tgl}`,''];
+}
+function autoName(t){
+  const d=new Date(t), base=`Scan ${d.getDate()} ${BLN[d.getMonth()].slice(0,3)} ${d.getFullYear()} ${jam(t)}`;
+  let n=base, k=2; while (docs.some(x=>x.name===n)) n=`${base} (${k++})`; return n;
+}
+const esc=s=>s.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* ====== OpenCV (deteksi tepi) — dimuat saat pertama dibutuhkan ====== */
 let CV = null, cvPromise = null;
@@ -347,7 +429,7 @@ function orderCorners(pts){
 function fullCorners(w,h){ return [{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}]; }
 
 /* src: canvas atau bitmap berukuran w×h. Mengembalikan 4 sudut (koordinat w×h) atau null. */
-function detectCorners(src, w, h){
+function detectCorners(src, w, h, strict){   // strict: hanya bentuk segi empat yang jelas (dipakai kamera langsung)
   if (!CV) return null;
   const cv = CV;
   const sc = Math.min(1, 500/Math.max(w,h));
@@ -369,14 +451,14 @@ function detectCorners(src, w, h){
       let best = null, bestA = 0, big = null, bigA = 0;
       for (let i=0;i<cs.size();i++){
         const ct = cs.get(i); const a = cv.contourArea(ct);
-        if (a < minArea){ ct.delete(); continue; }
+        if (a < minArea || (strict && a > 0.97*sw*sh)){ ct.delete(); continue; }
         const peri = cv.arcLength(ct, true), ap = new cv.Mat();
         cv.approxPolyDP(ct, ap, 0.02*peri, true);
         if (ap.rows===4 && cv.isContourConvex(ap) && a>bestA){ bestA=a; best=Array.from(ap.data32S); }
         ap.delete();
         if (a>bigA){ if(big) big.delete(); big=ct; bigA=a; } else ct.delete();
       }
-      if (!best && big){ // cadangan: lambung cembung kontur terbesar, disederhanakan sampai 4 titik
+      if (!best && big && !strict){ // cadangan: lambung cembung kontur terbesar, disederhanakan sampai 4 titik
         const hull = new cv.Mat(); cv.convexHull(big, hull, false, true);
         const per = cv.arcLength(hull, true);
         for (let e=0.02; e<=0.12 && !best; e+=0.01){
@@ -542,8 +624,8 @@ async function importFile(file){
   const w = Math.round(bw*sc), h = Math.round(bh*sc);
   const c = canvas(w,h); c.getContext('2d').drawImage(bmp,0,0,w,h); closeBmp(bmp);
   const orig = await toBlob(c, 'image/jpeg', 0.92);
-  const corners = detectCorners(c, w, h) || fullCorners(w,h);
-  return {page:{id:uid(), orig, out:null, w, h, corners, rot:0, filter:defFilter}, canvas:c};
+  const found = detectCorners(c, w, h), corners = found || fullCorners(w,h);
+  return {page:{id:uid(), orig, out:null, w, h, corners, rot:0, filter:defFilter}, canvas:c, found:!!found};
 }
 async function finalizePage(p, srcCanvas){
   const data = getImageData(srcCanvas, p.w, p.h);
@@ -553,6 +635,7 @@ async function finalizePage(p, srcCanvas){
 }
 
 async function handleFiles(files, fromCamera){
+  const satuan = mode==='tunggal' && !cur;     // di beranda, mode Tunggal: tiap foto menjadi file sendiri
   files = Array.from(files||[]).filter(f=>f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
   if (!files.length) return;
   await ensureCV();
@@ -571,16 +654,30 @@ async function handleFiles(files, fromCamera){
     try{
       const {page, canvas:c} = await importFile(files[i]);
       await finalizePage(page, c);
+      if (satuan) setCur(null);
       await addPage(page); ok++;
     }catch(e){ console.warn(e); }
   }
   busy(false);
+  if (satuan){ setCur(null); render(); toast(`${ok} dari ${files.length} foto disimpan sebagai file terpisah.`); return; }
+  if (cur) showDoc(cur);
   toast(ok===files.length ? `${ok} halaman ditambahkan. Ketuk halaman untuk merapikan.` : `${ok} dari ${files.length} foto berhasil ditambahkan.`);
 }
 
 /* ====== Daftar halaman ====== */
-function saveOrder(){ LS.set('order', pages.map(p=>p.id)); }
-async function addPage(p){ pages.push(p); await DB.put(p); saveOrder(); render(); }
+function saveOrder(){
+  LS.set('docs', docs.map(d=>({id:d.id, name:d.name, t:d.t, order:d.pages.map(p=>p.id)})));
+  LS.set('order', docs.flatMap(d=>d.pages.map(p=>p.id)));
+}
+function setCur(d){ cur=d; pages=d?d.pages:[]; if (d) $('fname').value=d.name; }
+async function addPage(p){
+  if (!cur){ const t=Date.now(), d={id:uid(), name:autoName(t), t, pages:[]}; docs.unshift(d); setCur(d); }
+  p.doc=cur.id; pages.push(p); await DB.put(p); saveOrder(); render();
+}
+async function removeDoc(d){
+  docs=docs.filter(x=>x!==d);
+  for (const p of d.pages){ if (p.url) URL.revokeObjectURL(p.url); await DB.del(p.id); }
+}
 async function updatePage(p){ if (p.url){ URL.revokeObjectURL(p.url); p.url=null; } await DB.put(p); render(); }
 
 const ICON = {
@@ -589,7 +686,36 @@ const ICON = {
   edit:'<svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   del:'<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
 };
+let picking=false; const picked=new Set();
+function renderHome(){
+  const el=$('home'); let html='', last=null;
+  const list=docs.slice().sort((a,b)=>b.t-a.t);
+  list.forEach(d=>{
+    const k=dayKey(d.t), f=d.pages[0];
+    if (f && !f.url && f.out) f.url=URL.createObjectURL(f.out);
+    if (k!==last){ const n=list.filter(x=>dayKey(x.t)===k).length, [a,b]=dayLabel(d.t); html+=`${last===null?'':'</ul>'}<h2 class="day">${a}<small>${b?b+' · ':''}${n} file</small></h2><ul class="docs">`; last=k; }
+    html+=`<li><button class="doc" data-id="${d.id}" ${picking?`aria-pressed="${picked.has(d.id)}"`:''}>${picking?'<span class="tick"><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span>':''}
+      <img alt="" src="${f?f.url:''}"><span class="t"><b>${esc(d.name)}</b><span class="m">${jam(d.t)} · ${d.pages.length} halaman</span></span></button></li>`;
+  });
+  el.innerHTML=html+(last===null?'':'</ul>');
+  el.querySelectorAll('.doc').forEach(b=>b.onclick=()=>{
+    const d=docs.find(x=>x.id===b.dataset.id);
+    if (!picking) return goDoc(d);
+    picked.has(d.id)?picked.delete(d.id):picked.add(d.id); render();
+  });
+}
 function render(){
+  const inDoc=!!cur, n=pages.length;
+  $('appName').hidden=inDoc; $('btnBack').hidden=!inDoc; $('tabs').hidden=inDoc; $('btnTheme').hidden=inDoc||picking;
+  $('modeRow').hidden=inDoc||picking; $('home').hidden=inDoc; $('nameRow').hidden=!inDoc; $('grid').hidden=!inDoc;
+  $('btnPick').hidden=inDoc||!docs.length; $('btnPick').textContent=picking?'Selesai':'Pilih';
+  $('pickBar').hidden=!picking; $('mainBar').hidden=picking;
+  $('pickMerge').disabled=picked.size<2; $('pickDel').disabled=!picked.size;
+  $('btnExport').hidden=!inDoc; $('btnExport').disabled=!n; $('btnClear').hidden=!inDoc;
+  $('empty').hidden=inDoc||docs.length>0;
+  $('count').textContent = inDoc ? n+' halaman' : picking ? picked.size+' dipilih' : docs.length+' file';
+  document.querySelectorAll('.segMode button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.m===mode));
+  if (!inDoc){ $('grid').innerHTML=''; renderHome(); return; }
   const g=$('grid'); g.innerHTML='';
   pages.forEach((p,i)=>{
     if (!p.url && p.out) p.url=URL.createObjectURL(p.out);
@@ -604,26 +730,53 @@ function render(){
     li.querySelectorAll('.tools button').forEach(b=>b.onclick=()=>cardAction(b, p));
     g.appendChild(li);
   });
-  const n=pages.length;
-  $('count').textContent = n+' halaman';
-  $('empty').hidden = n>0;
-  $('btnExport').disabled = n===0;
-  $('btnClear').hidden = n===0;
 }
+document.querySelectorAll('.segMode button').forEach(b=>b.onclick=()=>{ mode=b.dataset.m; LS.set('mode',mode); if (!$('cam').hidden) camSync(); document.querySelectorAll('.segMode button').forEach(x=>x.setAttribute('aria-pressed', x.dataset.m===mode)); });
+
+/* Perpindahan layar: tombol kembali HP menutup kamera/editor, lalu pindaian, baru keluar aplikasi */
+function goDoc(d){ history.pushState({v:'doc', id:d.id}, ''); showDoc(d); }
+function showDoc(d){ // dipanggil juga setelah pindaian baru dibuat dari beranda
+  setCur(d); if (!history.state || history.state.v!=='doc') history.pushState({v:'doc', id:d.id}, '');
+  render(); scrollTo(0,0);
+}
+const kembali=()=>new Promise(r=>{ addEventListener('popstate', ()=>r(), {once:true}); history.back(); });
+$('btnBack').onclick=()=>history.back();
+addEventListener('popstate', e=>{
+  if (!$('exportSheet').hidden){ closeExport(); }
+  if (!$('editor').hidden) closeEditor();
+  if (!$('cam').hidden) camStop();
+  const st=e.state, d=st && st.v==='doc' && docs.find(x=>x.id===st.id);
+  setCur(d||null); picking=false; picked.clear(); render();
+});
+$('btnPick').onclick=()=>{ picking=!picking; picked.clear(); render(); };
+$('pickMerge').onclick=async()=>{
+  const list=docs.filter(d=>picked.has(d.id)).sort((a,b)=>a.t-b.t), a=list[0];   // urut dari yang paling awal dipindai
+  busy(true,'Menggabungkan…');
+  for (const d of list.slice(1)){ for (const p of d.pages){ p.doc=a.id; a.pages.push(p); await DB.put(p); } docs=docs.filter(x=>x!==d); }
+  saveOrder(); busy(false); picking=false; picked.clear(); goDoc(a); toast(`${list.length} pindaian digabung menjadi satu file`);
+};
+$('pickDel').onclick=async ev=>{
+  const b=ev.currentTarget;
+  if (!b.classList.contains('armed')){ b.classList.add('armed'); b.textContent=`Ketuk lagi: hapus ${picked.size} file`; setTimeout(()=>{ b.classList.remove('armed'); b.textContent='Hapus'; },3000); return; }
+  b.classList.remove('armed'); b.textContent='Hapus'; const n=picked.size;
+  for (const d of docs.filter(x=>picked.has(x.id))) await removeDoc(d);
+  saveOrder(); picking=false; picked.clear(); render(); toast(`${n} file dihapus`);
+};
 async function cardAction(btn, p){
   const i=pages.indexOf(p), a=btn.dataset.a;
   if (a==='l' && i>0){ [pages[i-1],pages[i]]=[pages[i],pages[i-1]]; saveOrder(); render(); }
   else if (a==='r' && i<pages.length-1){ [pages[i+1],pages[i]]=[pages[i],pages[i+1]]; saveOrder(); render(); }
   else if (a==='d'){
     if (!btn.classList.contains('armed')){ btn.classList.add('armed'); btn.setAttribute('aria-label','Ketuk lagi untuk menghapus'); setTimeout(()=>btn.classList.remove('armed'),2500); return; }
-    pages.splice(i,1); if (p.url) URL.revokeObjectURL(p.url); await DB.del(p.id); saveOrder(); render(); toast(`Halaman ${i+1} dihapus`);
+    pages.splice(i,1); if (p.url) URL.revokeObjectURL(p.url); await DB.del(p.id); saveOrder(); toast(`Halaman ${i+1} dihapus`);
+    if (!pages.length){ await removeDoc(cur); saveOrder(); history.back(); } else render();
   }
 }
 $('btnClear').onclick = async (ev) => {
   const b=ev.currentTarget;
-  if (!b.classList.contains('warn')){ b.classList.add('warn'); b.textContent='Ketuk lagi untuk hapus semua'; setTimeout(()=>{ b.classList.remove('warn'); b.textContent='Hapus semua'; },3000); return; }
-  b.classList.remove('warn'); b.textContent='Hapus semua';
-  pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url)); pages=[]; await DB.clear(); saveOrder(); render(); toast('Semua halaman dihapus');
+  if (!b.classList.contains('warn')){ b.classList.add('warn'); b.textContent='Ketuk lagi untuk hapus file'; setTimeout(()=>{ b.classList.remove('warn'); b.textContent='Hapus'; },3000); return; }
+  b.classList.remove('warn'); b.textContent='Hapus';
+  const nm=cur.name; await removeDoc(cur); saveOrder(); history.back(); toast(`${nm} dihapus`);
 };
 
 /* ====== Editor ====== */
@@ -642,7 +795,8 @@ function openEditor(p, o){
   ed.corners=p.corners.map(c=>({...c})); ed.rot=p.rot||0; ed.filter=p.filter||defFilter;
   $('edTitle').textContent = ed.isNew ? `Halaman ${pages.length+1}` : `Halaman ${pages.indexOf(p)+1}`;
   $('editor').hidden=false; document.body.style.overflow='hidden';
-  setStep(1);
+  history.pushState({v:'ed'}, '');
+  setStep(o.step||1);
 }
 function closeEditor(){
   $('editor').hidden=true; document.body.style.overflow='';
@@ -656,7 +810,8 @@ function setStep(n){
   $('toolsCrop').hidden = n!==1; $('toolsFilter').hidden = n!==2;
   $('edBack').hidden = n!==2;
   $('edRot').hidden = n!==2;
-  $('edSaveMore').hidden = !(n===2 && ed.isNew && ed.fromCamera);
+  $('edSaveMore').hidden = !(n===2 && ed.isNew && ed.fromCamera && mode==='banyak');
+  $('edAll').hidden = !(n===2 && !ed.isNew && pages.length>1);
   $('edNext').textContent = n===1 ? 'Lanjut' : 'Simpan';
   $('edStep').textContent = n===1 ? '1/2 Potong' : '2/2 Filter';
   $('edHint').textContent = n===1 ? 'Geser titik sudut ke tepi kertas' : filterHint();
@@ -774,13 +929,21 @@ document.querySelectorAll('#toolsFilter [data-f]').forEach(b=>b.onclick=()=>{
   renderPreview();
 });
 $('edRot').onclick = ()=>{ ed.rot=(ed.rot+1)%4; renderPreview(); renderThumbs(); };
-$('edCancel').onclick = closeEditor;
+$('edCancel').onclick = ()=>history.back();
 $('edBack').onclick = ()=>setStep(1);
 $('edNext').onclick = ()=>{
   if (ed.step===1){ if (!quadOk(ed.corners)){ toast('Bentuk potongan tidak valid. Atur ulang sudutnya.'); return; } setStep(2); }
   else saveEditor(false);
 };
 $('edSaveMore').onclick = ()=>saveEditor(true);
+$('edAll').onclick = async ()=>{ // simpan halaman ini, lalu pakai filter yang sama untuk halaman lain
+  const f=ed.filter, me=ed.page, others=pages.filter(p=>p!==me); await saveEditor(false);
+  for (let i=0;i<others.length;i++){
+    const p=others[i]; busy(true,`Menerapkan filter ${i+1} dari ${others.length}…`); await tick();
+    try{ const bmp=await loadBitmap(p.orig); p.filter=f; await finalizePage(p,bmp); closeBmp(bmp); if (p.url){ URL.revokeObjectURL(p.url); p.url=null; } await DB.put(p); }catch(e){ console.warn(e); }
+  }
+  busy(false); render(); toast(`Filter ${FILTER_NAMES[f]} dipakai di semua halaman`);
+};
 
 async function saveEditor(more){
   busy(true,'Menyimpan halaman…'); await tick();
@@ -790,8 +953,10 @@ async function saveEditor(more){
     const out=processToCanvas(srcData(), p.corners, p.filter, p.rot, MAX_ORIG);
     p.out=await toBlob(out,'image/jpeg',0.9);
     if (ed.filter!=='asli'){ defFilter=ed.filter; LS.set('filter', defFilter); }
+    const punya=!!cur;
     if (ed.isNew) await addPage(p); else await updatePage(p);
     closeEditor(); busy(false);
+    if (punya) await kembali(); else { history.replaceState({v:'doc', id:cur.id}, ''); showDoc(cur); }
     if (more) $('inCam').click();
   }catch(e){ busy(false); toast('Gagal menyimpan: '+e.message); }
 }
@@ -960,23 +1125,148 @@ $('exShare').onclick = async ()=>{
 };
 
 /* ====== Tombol utama ====== */
-$('btnCam').onclick = ()=>{ loadCV().catch(()=>{}); $('inCam').click(); };
+$('btnCam').onclick = ()=>camStart();
+
+/* ====== Kamera: mengenali halaman dan memotret otomatis ======
+   Halaman harus terlihat sebagai segi empat dan diam ±1 detik. Setelah memotret, kamera menunggu
+   halaman diganti (gambar berubah) sebelum memotret lagi, supaya halaman yang sama tidak terfoto dua kali. */
+const cam={stream:null, run:0, auto:LS.get('auto', true), last:null, still:0, sig:null, need:false, shots:0, shooting:false, had:false};
+const vid=$('camVid'), ov=$('camOv');
+async function camStart(){
+  loadCV().catch(()=>{});
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){ $('inCam').click(); return; }
+  const run=++cam.run; Object.assign(cam,{last:null,still:0,sig:null,need:false,shots:0,shooting:false,had:!!cur});
+  $('cam').hidden=false; document.body.style.overflow='hidden'; camSync(); camMsg('Membuka kamera…');
+  history.pushState({v:'cam'}, '');
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:2560}, height:{ideal:1920}}});
+    if (run!==cam.run || $('cam').hidden){ st.getTracks().forEach(t=>t.stop()); return; }
+    cam.stream=st; vid.srcObject=st; await vid.play().catch(()=>{});
+    const tr=st.getVideoTracks()[0], cap=tr.getCapabilities?tr.getCapabilities():{};
+    $('camTorch').hidden=!cap.torch; $('camTorch').setAttribute('aria-pressed',false);
+  }catch(e){
+    if (run!==cam.run) return;
+    history.back(); toast(e.name==='NotAllowedError' ? 'Izin kamera belum diberikan. Memakai kamera bawaan HP.' : 'Kamera langsung tidak bisa dibuka. Memakai kamera bawaan HP.', 4000);
+    $('inCam').click(); return;
+  }
+  camMsg('Menyiapkan deteksi halaman…');
+  loadCV().then(()=>camLoop(run)).catch(()=>{ if (run===cam.run) camMsg('Deteksi tidak tersedia. Potret manual.'); });
+}
+function camStop(){
+  cam.run++; if (cam.stream) cam.stream.getTracks().forEach(t=>t.stop());
+  cam.stream=null; vid.srcObject=null; $('cam').hidden=true; document.body.style.overflow=''; ov.getContext('2d').clearRect(0,0,ov.width,ov.height);
+}
+function camMsg(t){ if ($('camMsg').textContent!==t) $('camMsg').textContent=t; }
+function camSync(){
+  $('camAuto').setAttribute('aria-pressed', !!cam.auto); $('camAuto').textContent = cam.auto?'Otomatis':'Manual';
+  $('camDone').hidden=!cam.shots; $('camCount').textContent=`Selesai (${cam.shots})`;
+  $('camClose').hidden=cam.shots>0;
+}
+$('camAuto').onclick=()=>{ cam.auto=!cam.auto; cam.still=0; LS.set('auto',cam.auto); camSync(); };
+$('camTorch').onclick=async e=>{ const b=e.currentTarget, on=b.getAttribute('aria-pressed')!=='true'; try{ await cam.stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]}); b.setAttribute('aria-pressed',on); }catch(_){ toast('Senter tidak bisa dinyalakan'); } };
+$('camClose').onclick=()=>history.back();
+$('camDone').onclick=()=>camFinish();
+$('camShot').onclick=()=>camShoot();
+function camFinish(){ // tutup kamera lalu tampilkan pindaian yang baru dibuat
+  const d=cur; camStop();
+  if (cam.had || !d) history.back();
+  else { history.replaceState({v:'doc', id:d.id}, ''); showDoc(d); }
+}
+/* Sidik gambar kecil 24×24 untuk mengetahui apakah halaman sudah diganti */
+const sigC=canvas(24,24);
+function camSig(){ const x=sigC.getContext('2d',{willReadFrequently:true}); x.drawImage(vid,0,0,24,24); const d=x.getImageData(0,0,24,24).data, o=new Float32Array(576); let m=0; for (let i=0;i<576;i++){ o[i]=(d[i*4]+d[i*4+1]+d[i*4+2])/3; m+=o[i]; } m/=576; for (let i=0;i<576;i++) o[i]-=m; return o; }
+const sigDiff=(a,b)=>{ let s=0; for (let i=0;i<576;i++) s+=Math.abs(a[i]-b[i]); return s/576; };
+function pageLike(c,w,h){
+  if (!c || !quadOk(c)) return false;
+  let A=0; for (let i=0;i<4;i++){ const a=c[i], b=c[(i+1)%4]; A+=a.x*b.y-b.x*a.y; } A=Math.abs(A)/2;
+  if (A<0.18*w*h || A>0.97*w*h) return false;
+  for (let i=0;i<4;i++){ const p=c[i], a=c[(i+3)%4], b=c[(i+1)%4], cs=((a.x-p.x)*(b.x-p.x)+(a.y-p.y)*(b.y-p.y))/(dist(a,p)*dist(b,p)); if (Math.abs(cs)>0.5) return false; }   // sudut 60°–120°
+  return true;
+}
+const STILL_MS=900;
+async function camLoop(run){
+  let t0=performance.now();
+  while (run===cam.run){
+    await new Promise(r=>setTimeout(r,110));
+    const now=performance.now(), dt=Math.min(400, now-t0); t0=now;
+    if (run!==cam.run) return;
+    if (cam.shooting || !vid.videoWidth || document.hidden) continue;
+    const w=vid.videoWidth, h=vid.videoHeight, c=detectCorners(vid,w,h,true), ok=pageLike(c,w,h);
+    if (cam.need && (sigDiff(camSig(),cam.sig)>9)) { cam.need=false; cam.still=0; }
+    if (ok && cam.last && c.every((p,i)=>dist(p,cam.last[i])<0.018*Math.max(w,h))) cam.still+=dt; else cam.still=0;
+    cam.last=ok?c:null;
+    camDraw(ok?c:null, w, h, cam.auto&&!cam.need ? Math.min(1,cam.still/STILL_MS) : 0);
+    if (!ok) camMsg('Arahkan ke dokumen'); 
+    else if (cam.need) camMsg('Tersimpan. Ganti halaman berikutnya');
+    else if (!cam.auto) camMsg('Halaman terdeteksi. Tekan tombol potret');
+    else { camMsg('Halaman terdeteksi. Tahan HP…'); if (cam.still>=STILL_MS) await camShoot(); }
+  }
+}
+function camDraw(c, w, h, prog){
+  const r=$('camView').getBoundingClientRect(), d=Math.min(2,devicePixelRatio||1); 
+  if (ov.width!==Math.round(r.width*d) || ov.height!==Math.round(r.height*d)){ ov.width=Math.round(r.width*d); ov.height=Math.round(r.height*d); }
+  const x=ov.getContext('2d'); x.setTransform(d,0,0,d,0,0); x.clearRect(0,0,r.width,r.height); if (!c) return;
+  const k=Math.min(r.width/w, r.height/h), ox=(r.width-w*k)/2, oy=(r.height-h*k)/2, P=c.map(p=>[ox+p.x*k, oy+p.y*k]);
+  x.beginPath(); P.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p)); x.closePath();
+  x.fillStyle=`rgba(93,156,226,${0.15+0.25*prog})`; x.fill(); x.lineWidth=3; x.lineJoin='round'; x.strokeStyle='#5d9ce2'; x.stroke();
+  if (prog>0){ // garis hijau mengelilingi halaman sebagai hitungan mundur
+    const len=P.reduce((s,p,i)=>{ const q=P[(i+1)%4]; return s+Math.hypot(q[0]-p[0],q[1]-p[1]); },0);
+    x.setLineDash([len*prog,len]); x.lineWidth=6; x.strokeStyle='#3ddc84'; x.stroke(); x.setLineDash([]);
+  }
+}
+async function camGrab(){ // foto resolusi penuh bila HP mendukung; kalau tidak, ambil dari video
+  const tr=cam.stream.getVideoTracks()[0], w=vid.videoWidth, h=vid.videoHeight;
+  if (Math.max(w,h)<2200 && window.ImageCapture){
+    try{ const b=await Promise.race([new ImageCapture(tr).takePhoto(), new Promise((_,j)=>setTimeout(()=>j(new Error('lama')),4000))]); if (b && b.size) return b; }catch(e){ console.warn('takePhoto', e); }
+  }
+  const c=canvas(w,h); c.getContext('2d').drawImage(vid,0,0,w,h); return toBlob(c,'image/jpeg',0.95);
+}
+async function camShoot(){
+  if (cam.shooting || !cam.stream || !vid.videoWidth) return;
+  const run=cam.run, live=cam.last, lw=vid.videoWidth, lh=vid.videoHeight; cam.shooting=true; $('camShot').disabled=true; camMsg('Memotret… tahan HP');
+  try{
+    const blob=await camGrab(); if (run!==cam.run) return;
+    $('camFlash').classList.remove('on'); void $('camFlash').offsetWidth; $('camFlash').classList.add('on'); if (navigator.vibrate) navigator.vibrate(40);
+    cam.sig=camSig(); cam.need=true; cam.still=0;
+    const {page, canvas:src, found}=await importFile(blob); if (run!==cam.run) return;
+    if (!found && live && Math.abs(page.w/page.h-lw/lh)<0.03){ const k=page.w/lw; page.corners=live.map(p=>({x:p.x*k,y:p.y*k})); }   // pakai deteksi dari video
+    if (mode==='tunggal'){
+      camStop();
+      const buka=()=>openEditor(page,{isNew:true, srcCanvas:src, step:2});
+      addEventListener('popstate', ()=>setTimeout(buka,0), {once:true}); history.back();
+      return;
+    }
+    await finalizePage(page, src); if (run!==cam.run) return;
+    await addPage(page); cam.shots++;
+    if (!page.url) page.url=URL.createObjectURL(page.out); $('camThumb').src=page.url; camSync();
+  }catch(e){ console.warn(e); toast('Gagal memotret: '+e.message, 4000); }
+  finally{ cam.shooting=false; $('camShot').disabled=false; }
+}
 $('btnGal').onclick = ()=>{ loadCV().catch(()=>{}); $('inGal').click(); };
 $('inCam').onchange = e=>{ const f=e.target.files; handleFiles(f, true).finally(()=>e.target.value=''); };
 $('inGal').onchange = e=>{ const f=e.target.files; handleFiles(f, false).finally(()=>e.target.value=''); };
-const fname=$('fname');
-fname.value = LS.get('fname', '') || ('Scan '+today());
-fname.onchange = ()=>{ fname.value=safeName(fname.value); LS.set('fname', fname.value); };
+$('fname').onchange = e=>{ if (!cur) return; cur.name=e.target.value=safeName(e.target.value); saveOrder(); };
 
 /* ====== Mulai ====== */
 (async function init(){
   if (await DB.open()){
-    const all=await DB.all(), order=LS.get('order', []);
-    const byId=new Map(all.map(p=>[p.id,p]));
-    pages = order.filter(id=>byId.has(id)).map(id=>byId.get(id));
-    all.forEach(p=>{ if (!order.includes(p.id)) pages.push(p); });
-    pages = pages.filter(p=>p.out);
+    const all=(await DB.all()).filter(p=>p.out), byId=new Map(all.map(p=>[p.id,p])), order=LS.get('order', []);
+    docs = LS.get('docs', []).map(d=>({id:d.id, name:d.name, t:d.t, pages:(d.order||[]).map(id=>byId.get(id)).filter(Boolean)}));
+    docs.forEach(d=>d.pages.forEach(p=>{ byId.delete(p.id); p.doc=d.id; }));
+    /* Halaman dari versi lama (belum berkelompok): waktu pindai dibaca dari id. Hari berbeda atau jeda > 30 menit = file baru. */
+    const sisa=[...order.filter(id=>byId.has(id)), ...[...byId.keys()].filter(id=>!order.includes(id))].map(id=>byId.get(id));
+    const waktu=p=>{ const t=parseInt(p.id.slice(0,8),36); return t>1.5e12 && t<=Date.now()+864e5 ? t : Date.now(); };
+    const grup=[];
+    sisa.sort((a,b)=>waktu(a)-waktu(b)).forEach(p=>{ const t=waktu(p), g=grup[grup.length-1]; if (g && !p.doc===!g.asal && (p.doc||'')===(g.asal||'') && dayKey(g.akhir)===dayKey(t) && t-g.akhir<18e5){ g.pages.push(p); g.akhir=t; } else grup.push({asal:p.doc, t, akhir:t, pages:[p]}); });
+    for (const g of grup){
+      const pos=new Map(order.map((id,i)=>[id,i])); g.pages.sort((a,b)=>(pos.get(a.id)??1e9)-(pos.get(b.id)??1e9));   // urutan yang sudah diatur tetap dipakai
+      const d={id:uid(), name:autoName(g.t), t:g.t, pages:g.pages}; docs.push(d);
+      for (const p of d.pages){ p.doc=d.id; await DB.put(p); }
+    }
+    docs = docs.filter(d=>d.pages.length); saveOrder();
   }
+  const st=history.state, d0=st && st.v==='doc' && docs.find(x=>x.id===st.id);
+  if (d0) setCur(d0); else if (st) history.replaceState(null,'');
   render();
   if ('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();

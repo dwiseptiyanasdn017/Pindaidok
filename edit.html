@@ -238,6 +238,11 @@ textarea{width:100%;min-height:90px;padding:10px 12px;border:1px solid var(--lin
 </section>
 
 <!-- Lembar teks -->
+<div class="scrim" id="scanSheet" hidden>
+  <div class="sheet" role="dialog" aria-labelledby="scanTitle"><h2 id="scanTitle">Pilih hasil scan</h2>
+    <div id="scanList" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:55vh"></div>
+    <div class="row"><button class="btn" id="scanClose">Tutup</button></div></div>
+</div>
 <div class="scrim" id="textSheet" hidden>
   <div class="sheet" role="dialog" aria-labelledby="txTitle">
     <h2 id="txTitle">Teks</h2>
@@ -479,11 +484,23 @@ function readScans(){
   }catch(e){ res([]); } });
 }
 async function refreshScanLabel(){ const n=(await readScans()).length; $('scanLbl').textContent = n ? `Ambil hasil scan (${n})` : 'Ambil hasil scan'; $('btnScan').disabled = !n; }
+async function ambilScan(list, nama){
+  await addFiles(list.map((p,i)=>new File([p.out], `${nama} ${i+1}.jpg`, {type:'image/jpeg'})));
+}
 $('btnScan').onclick = async ()=>{
   const list = await readScans(); if (!list.length){ toast('Belum ada hasil scan di tab Scan'); return; }
-  const files = list.map((p,i)=>new File([p.out], `Scan ${i+1}.jpg`, {type:'image/jpeg'}));
-  await addFiles(files);
+  let docs=[]; try{ docs=JSON.parse(localStorage.getItem('pd_docs')||'[]'); }catch(e){}
+  const by=new Map(list.map(p=>[p.id,p]));
+  docs=docs.map(d=>({name:d.name, t:d.t, pages:(d.order||[]).map(id=>by.get(id)).filter(Boolean)})).filter(d=>d.pages.length).sort((a,b)=>b.t-a.t);
+  if (docs.length<2){ await ambilScan(list, docs[0]?docs[0].name:'Scan'); return; }
+  const ul=$('scanList'); ul.innerHTML='';
+  docs.forEach(d=>{ const b=document.createElement('button'); b.className='btn'; b.style.cssText='justify-content:space-between;text-align:left;width:100%';
+    const n=document.createElement('span'), m=document.createElement('small'); n.textContent=d.name; m.textContent=d.pages.length+' hal'; m.style.whiteSpace='nowrap'; b.append(n,m);
+    b.onclick=()=>{ $('scanSheet').hidden=true; ambilScan(d.pages, d.name); }; ul.append(b); });
+  $('scanSheet').hidden=false;
 };
+$('scanClose').onclick=()=>$('scanSheet').hidden=true;
+$('scanSheet').addEventListener('click', e=>{ if (e.target.id==='scanSheet') $('scanSheet').hidden=true; });
 
 /* ====== Daftar halaman ====== */
 const ICON = {

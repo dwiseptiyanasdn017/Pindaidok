@@ -72,11 +72,11 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(saf
     <button class="theme-btn" id="btnTheme" aria-label="Ganti tema tampilan"></button>
     <button class="link-btn" id="btnClear" hidden>Hapus semua</button>
   </div>
-  <nav class="tabs"><a href="./">Scan</a><a href="edit.html">Edit PDF</a><a href="riwayat.html" aria-current="page">Riwayat</a></nav>
+  <nav class="tabs"><a href="./">Scan</a><a href="edit.html">Edit PDF</a><a href="kompres.html">Kompres</a><a href="riwayat.html" aria-current="page">Riwayat</a></nav>
 </header>
 <main>
   <p class="usage" id="usage"></p>
-  <div class="empty" id="empty" hidden><b>Belum ada file</b>Setiap file yang Anda unduh atau bagikan dari tab Scan dan Edit PDF akan tersimpan di sini.</div>
+  <div class="empty" id="empty" hidden><b>Belum ada file</b>Setiap file yang Anda unduh atau bagikan dari tab Scan, Edit PDF, dan Kompres akan tersimpan di sini.</div>
   <ol class="list" id="list"></ol>
 </main>
 <div class="toast" id="toast" hidden></div>
@@ -92,6 +92,7 @@ function esc(s){ return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const IC={share:'<svg class="i" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>',
   dl:'<svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   edit:'<svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  kecil:'<svg class="i" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l6-6M10 14l-6 6"/></svg>',
   del:'<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'};
 const canShare=!!(navigator.canShare&&navigator.share);
 function fileOf(r){ return new File([r.blob], r.name, {type:r.type}); }
@@ -110,6 +111,7 @@ async function render(){
         ${canShare?`<button data-a="s">${IC.share}Bagikan</button>`:''}
         <button data-a="d">${IC.dl}Unduh</button>
         ${ext==='pdf'?`<button data-a="e">${IC.edit}Buka di Edit PDF</button>`:''}
+        ${/^(pdf|jpg|jpeg|png|webp)$/.test(ext)?`<button data-a="k">${IC.kecil}Kompres</button>`:''}
         <button data-a="x" aria-label="Hapus">${IC.del}</button>
       </div>`;
     li.querySelectorAll('.acts button').forEach(b=>b.onclick=()=>act(b,r));
@@ -121,6 +123,7 @@ async function act(b,r){
   if (a==='s'){ try{ await navigator.share({files:[fileOf(r)], title:r.name}); }catch(e){ if (e.name!=='AbortError') toast('Gagal membagikan: '+e.message); } }
   else if (a==='d'){ const u=URL.createObjectURL(r.blob), el=document.createElement('a'); el.href=u; el.download=r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000); }
   else if (a==='e'){ try{ localStorage.setItem('pe_import', r.id); }catch(e){} location.href='edit.html'; }
+  else if (a==='k'){ try{ localStorage.setItem('km_import', r.id); }catch(e){} location.href='kompres.html'; }
   else if (a==='x'){
     if (!b.classList.contains('armed')){ b.classList.add('armed'); b.innerHTML=IC.del+'Yakin?'; setTimeout(()=>{ b.classList.remove('armed'); b.innerHTML=IC.del; },2500); return; }
     await Riwayat.del(r.id); render(); toast(`${r.name} dihapus`);

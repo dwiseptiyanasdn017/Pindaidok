@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<script>try{var t=localStorage.getItem("pd_theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PindaiDok — Kompres</title>
+<meta name="theme-color" content="#1d5fa8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+.theme-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:600}
+.theme-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* Layout: bilah atas + tab, pilih jenis, kotak file, pengaturan, tombol, hasil.
+   Mesin kompres diambil dari Kompres File (kompresku.vercel.app). Berkas ini juga dipakai KeepsKu. */
+:root{
+  --bg:#eef1f4; --surface:#ffffff; --ink:#15202b; --muted:#5a6876; --line:#d5dbe2;
+  --accent:#1d5fa8; --accent-ink:#ffffff; --accent-soft:#e3edf8; --danger:#b42318;
+  --pdf:#b42318; --img:#1f7a4d; --doc:#1d5fa8; --zip:#8a5a00;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  --mono:ui-monospace,"SF Mono","Roboto Mono",monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1419; --surface:#18202a; --ink:#e6ebf0; --muted:#94a2b1; --line:#2b3644;
+  --accent:#5d9ce2; --accent-ink:#0b1420; --accent-soft:#1b2a3c; --danger:#f97066;
+  --pdf:#f97066; --img:#5cc48f; --doc:#5d9ce2; --zip:#e0b04f; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1419; --surface:#18202a; --ink:#e6ebf0; --muted:#94a2b1; --line:#2b3644;
+  --accent:#5d9ce2; --accent-ink:#0b1420; --accent-soft:#1b2a3c; --danger:#f97066;
+  --pdf:#f97066; --img:#5cc48f; --doc:#5d9ce2; --zip:#e0b04f; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--font);-webkit-tap-highlight-color:transparent;padding-top:env(safe-area-inset-top,0px)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
+.top-row{display:flex;align-items:center;gap:12px}
+.top h1{margin:0;font-size:18px}
+.count{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp{flex:1}
+.link-btn{background:none;border:0;color:var(--muted);font-size:13px;padding:6px 4px}
+.link-btn.warn{color:var(--danger);font-weight:600}
+.tabs{display:flex;gap:4px;margin-top:8px}
+.tabs a{flex:1;text-align:center;padding:9px 0 10px;color:var(--muted);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+.tabs a[aria-current="page"]{color:var(--accent);border-bottom-color:var(--accent)}
+.hide{display:none!important}
+body{--mut:var(--muted);--pri:var(--accent);--pri-ink:var(--accent-ink);--soft:var(--accent-soft);--acc:var(--accent);--acc-ink:var(--accent-ink);--bar:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.induk body{--accent:#1c74c4;--accent-soft:#e6f1fb;--bg:#f0f2f5}.induk .tabs,.induk #btnTheme{display:none}.induk .top-row{padding-bottom:10px}
+.back{display:inline-flex;align-items:center;gap:4px;min-height:44px;border:0;background:none;font-weight:600;padding:0 6px 0 0}
+svg.ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{display:flex;flex-direction:column;gap:14px;padding:14px max(16px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));max-width:720px;margin:0 auto;font-size:16px}
+main input,main select{font-family:inherit;color:inherit}main *{min-width:0}
+.jenis{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.jenis button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border:0;border-left:1px solid var(--line);background:none;font-weight:600}
+.jenis button:first-child{border-left:0}.jenis button[aria-selected=true]{background:var(--accent-soft);color:var(--accent)}
+.jenis button:focus-visible{outline-offset:-3px}
+.privasi{display:flex;gap:8px;align-items:center;margin:0;font-size:13px;color:var(--muted)}.privasi svg{width:16px;height:16px}
+.panel{background:var(--surface);bpx solid var(--line);border-radius:12px;padding:18px}
+.panel h2{font-size:13px;font-weight:700;color:var(--mut);margin:0 0 12px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.opts label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}
+.opts select,.opts input[type=number],.opts input[type=text]{min-height:48px;bpx solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
+.opts input[type=range]{accent-color:var(--pri);height:44px}
+.hint{font-size:13px;color:var(--mut);font-weight:400}
+.tgt{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}
+.tgtrow{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px}
+.tgtrow input,.tgtrow select{min-height:48px;bpx solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px;width:100%}
+.go{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;bborder-radius:12px;background:var(--acc);color:var(--acc-ink);font-weight:800;font-size:17px;cursor:pointer;transition:filter .15s}
+.go:active:not(:disabled){filter:brightness(.92)}
+.go:disabled{background:var(--soft);color:var(--mut);cursor:not-allowed}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:170px;bpx dashed var(--bar);border-radius:12px;text-align:center;padding:24px;cursor:pointer;background:var(--surface);transition:background .15s,border-color .15s}
+.drop:hover,.drop.on{border-color:var(--pri);background:var(--soft)}
+.drop .up{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--pri)}
+.drop b{font-size:19px}.drop span{color:var(--mut);font-size:14px}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+#picked{margin:0}
+.res{display:grid;gap:12px}
+.row{background:var(--surface);bpx solid var(--line);border-radius:14px;padding:14px 16px}
+.rtop{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.rname{font-weight:600;overflow-wrap:anywhere}
+.save{font-weight:800;color:var(--pri);white-space:nowrap}
+.bar{display:grid;grid-template-columns:4.2em minmax(0,1fr) 5.6em;gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:6px}
+.bar i{display:block;height:10px;border-radius:5px}
+.bar i.b{background:var(--bar)}.bar i.a{background:var(--acc)}
+.bar em{font-style:normal;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rbtn{display:inline-flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;padding:0 16px;bpx solid var(--pri);background:none;border-radius:10px;font-weight:700;cursor:pointer;color:var(--pri);transition:background .15s}
+.rbtn::before{content:"";width:18px;height:18px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3'/%3E%3C/svg%3E") center/contain no-repeat}
+.rbtn:active{background:var(--soft)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.rbtn.sh::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Ccircle cx='6' cy='12' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3Cpath d='m8.6 13.5 6.8 4M15.4 6.5l-6.8 4'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Ccircle cx='6' cy='12' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3Cpath d='m8.6 13.5 6.8 4M15.4 6.5l-6.8 4'/%3E%3C/svg%3E")}
+.prog{font-size:14px;color:var(--mut)}
+.warn{font-size:13px;font-weight:600;color:var(--danger)}
+.msg{padding:12px 14px;border-radius:12px;background:var(--soft);font-size:14px}
+.all{min-height:50px;bborder-radius:12px;background:var(--pri);color:var(--pri-ink);font-weight:700;cursor:pointer}
+main input:not([type=range]):not([type=file]),main select{border:1px solid var(--line)}.go,.all{border:0;border-radius:12px}.rbtn{border:1px solid var(--line)}.rbtn.kk{border-color:var(--accent)}
+#picked{margin:0}#picked:empty,.res:empty{display:none}
+.rbtn.kk{background:var(--accent);color:var(--accent-ink)}.rbtn.kk::before{display:none}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+ <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M9 13h6M9 17h4"/></symbol>
+ <symbol id="i-zip" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9M10 13h4"/></symbol>
+ <symbol id="i-up" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="top-row">
+    <button class="back" id="btnTutup" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>KeepsKu</button>
+    <h1>PindaiDok</h1>
+    <span class="sp"></span>
+    <button class="theme-btn" id="btnTheme" aria-label="Ganti tema tampilan"></button>
+  </div>
+  <nav class="tabs"><a href="./">Scan</a><a href="edit.html">Edit PDF</a><a href="kompres.html" aria-current="page">Kompres</a><a href="riwayat.html">Riwayat</a></nav>
+</header>
+<main>
+ <div class="jenis" role="tablist" aria-label="Jenis kompres">
+  <button role="tab" id="t-foto" aria-selected="true" data-m="foto"><svg class="ic" aria-hidden="true"><use href="#i-img"/></svg>Foto</button>
+  <button role="tab" id="t-pdf" aria-selected="false" data-m="pdf"><svg class="ic" aria-hidden="true"><use href="#i-pdf"/></svg>PDF</button>
+  <button role="tab" id="t-zip" aria-selected="false" data-m="zip"><svg class="ic" aria-hidden="true"><use href="#i-zip"/></svg>ZIP</button>
+ </div>
+ <label class="drop" id="drop">
+  <span class="up"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></span>
+  <b id="dropT">Pilih atau taruh foto di sini</b>
+  <span id="dropS">JPG, PNG, WebP · bisa banyak sekaligus</span>
+  <input type="file" id="inp" multiple accept="image/jpeg,image/png,image/webp">
+ </label>
+ <p id="picked" class="hint"></p>
+ <div class="panel">
+  <h2>Pengaturan</h2>
+  <div class="opts" id="o-foto">
+   <label>Cara kompres
+    <select id="fMode"><option value="target">Target ukuran (KB)</option><option value="q">Atur kualitas</option></select>
+   </label>
+   <label id="fTargetL">Ukuran maksimal per foto (KB)
+    <input type="number" id="fTarget" value="200" min="20" step="10" inputmode="numeric">
+    <span class="hint">Contoh: 100, 200, 500</span>
+   </label>
+   <label id="fQL" class="hide">Kualitas: <span id="fQv">70</span>%
+    <input type="range" id="fQ" min="30" max="95" value="70">
+   </label>
+   <label>Sisi terpanjang
+    <select id="fSide"><option value="0">Ukuran asli</option><option value="2560">2560 px</option><option value="1920" selected>1920 px (Full HD)</option><option value="1280">1280 px</option><option value="800">800 px</option></select>
+   </label>
+   <label>Format hasil
+    <select id="fFmt"><option value="image/jpeg">JPG (paling umum)</option><option value="image/webp">WebP (lebih kecil)</option></select>
+   </label>
+  </div>
+  <div class="opts hide" id="o-pdf">
+   <label>Cara kompres
+    <select id="pMode"><option value="target">Target ukuran</option><option value="lvl">Pilih tingkat</option></select>
+   </label>
+   <div id="pTargetL" class="tgt">
+    <label for="pTarget">Ukuran maksimal per PDF</label>
+    <div class="tgtrow"><input type="number" id="pTarget" value="500" min="1" step="any" inputmode="decimal" aria-describedby="pTh"><select id="pUnit" aria-label="Satuan"><option value="kb" selected>KB</option><option value="mb">MB</option></select></div>
+    <span class="hint" id="pTh">Isi sesuai batas aplikasi tujuan, misalnya 500 KB atau 2 MB.</span>
+   </div>
+   <label id="pLvlL" class="hide">Tingkat kompres
+    <select id="pLvl"><option value="r">Ringan · tajam, hemat sedikit</option><option value="s" selected>Sedang · seimbang</option><option value="k">Kuat · paling kecil</option></select>
+   </label>
+   <p class="hint" style="margin:0">Halaman diubah menjadi gambar, jadi teks di PDF hasil tidak bisa disalin atau dicari. Cocok untuk scan, SK, dan sertifikat. Mode target bisa butuh beberapa kali percobaan untuk PDF yang tebal.</p>
+  </div>
+  <div class="opts hide" id="o-zip">
+   <label>Nama file ZIP
+    <input type="text" id="zName" value="berkas">
+   </label>
+   <p class="hint" style="margin:0">Word, Excel, dan teks bisa mengecil banyak. Foto dan PDF sudah padat, jadi kompres dulu di tab Foto atau PDF.</p>
+  </div>
+ </div>
+ <button class="go" id="go" disabled><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Kompres</button>
+ <p class="privasi"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Diproses di perangkat ini, tidak diunggah ke mana pun.</p>
+ <div class="res" id="res" aria-live="polite"></div>
+</main>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="common.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const kb=n=>n<1048576?(n/1024).toFixed(n<10240?1:0).replace('.',',')+' KB':(n/1048576).toFixed(2).replace('.',',')+' MB';
+let mode='foto',files=[],outs=[],busy=false;
+// Dibuka di dalam KeepsKu: hasil diserahkan ke KeepsKu, bukan diunduh oleh halaman ini.
+const induk=parent!==window&&new URLSearchParams(location.search).has('keepsku');
+const kirim=(aksi,list)=>parent.postMessage({kompres:aksi,files:list},location.origin);
+
+
+const MODES={
+ foto:{t:'Pilih atau taruh foto di sini',s:'JPG, PNG, WebP · bisa banyak sekaligus',acc:'image/jpeg,image/png,image/webp',multi:true},
+ pdf:{t:'Pilih atau taruh PDF di sini',s:'Satu atau beberapa file PDF',acc:'application/pdf,.pdf',multi:true},
+ zip:{t:'Pilih file yang mau digabung',s:'File jenis apa saja · bisa banyak sekaligus',acc:'',multi:true}
+};
+function setMode(m){
+ if(busy)return;mode=m;files=[];outs=[];
+ document.querySelectorAll('.jenis button').forEach(b=>b.setAttribute('aria-selected',b.dataset.m===m));
+ ['foto','pdf','zip'].forEach(k=>$('o-'+k).classList.toggle('hide',k!==m));
+ $('dropT').textContent=MODES[m].t;$('dropS').textContent=MODES[m].s;
+ $('inp').accept=MODES[m].acc;$('inp').value='';
+ $('res').innerHTML='';showPicked();
+ try{localStorage.setItem('kompres-mode',m)}catch(e){}
+}
+document.querySelector('.jenis').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)});
+
+function take(list){
+ let arr=[...list];
+ if(mode==='foto')arr=arr.filter(f=>/^image\/(jpeg|png|webp)$/.test(f.type));
+ if(mode==='pdf')arr=arr.filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name));
+ files=arr;outs=[];$('res').innerHTML='';
+ if(list.length&&!arr.length)$('res').innerHTML='<div class="msg">Jenis file tidak cocok untuk tab ini.</div>';
+ showPicked();
+}
+function showPicked(){
+ const tot=files.reduce((a,f)=>a+f.size,0);
+ $('picked').textContent=files.length?files.length+' file dipilih · total '+kb(tot):'';
+ $('go').disabled=!files.length||busy;
+}
+$('inp').addEventListener('change',e=>take(e.target.files));
+const dz=$('drop');
+['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>take(e.dataTransfer.files));
+
+$('fMode').addEventListener('change',()=>{const t=$('fMode').value==='target';$('fTargetL').classList.toggle('hide',!t);$('fQL').classList.toggle('hide',t)});
+$('pMode').addEventListener('change',()=>{const t=$('pMode').value==='target';$('pTargetL').classList.toggle('hide',!t);$('pLvlL').classList.toggle('hide',t)});
+$('fQ').addEventListener('input',()=>{$('fQv').textContent=$('fQ').value});
+
+// ---------- foto ----------
+const toBlob=(c,t,q)=>new Promise(r=>c.toBlob(r,t,q));
+async function encode(bmp,side,fmt,q){
+ let w=bmp.width,h=bmp.height;
+ if(side&&Math.max(w,h)>side){const s=side/Math.max(w,h);w=Math.round(w*s);h=Math.round(h*s)}
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const x=c.getContext('2d');if(fmt==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h)}
+ x.imageSmoothingQuality='high';x.drawImage(bmp,0,0,w,h);
+ const b=await toBlob(c,fmt,q);c.width=c.height=0;return b;
+}
+async function doFoto(f){
+ const bmp=await createImageBitmap(f);
+ const fmt=$('fFmt').value;let side=+$('fSide').value;
+ let best;
+ if($('fMode').value==='q'){best=await encode(bmp,side,fmt,$('fQ').value/100)}
+ else{
+  const T=Math.max(20,+$('fTarget').value||200)*1024;
+  if(!side)side=Math.max(bmp.width,bmp.height);
+  for(let round=0;round<8&&!best;round++){
+   let lo=.3,hi=.92,ok=null;
+   for(let i=0;i<6;i++){const q=(lo+hi)/2,b=await encode(bmp,side,fmt,q);if(b.size<=T){ok=b;lo=q}else hi=q}
+   if(!ok){const b=await encode(bmp,side,fmt,.3);if(b.size<=T)ok=b}
+   if(ok)best=ok;else side=Math.round(side*.8);
+  }
+  if(!best)best=await encode(bmp,side,fmt,.3);
+  var fT=T;
+ }
+ bmp.close&&bmp.close();
+ const ext=fmt==='image/webp'?'webp':'jpg';
+ return {blob:best,name:f.name.replace(/\.[^.]+$/,'')+'-kecil.'+ext,target:fT,miss:!!fT&&best.size>fT};
+}
+
+// ---------- pdf ----------
+const LVL={r:{dpi:150,q:.75},s:{dpi:110,q:.6},k:{dpi:80,q:.45}};
+const LADDER=[{dpi:150,q:.75},{dpi:130,q:.68},{dpi:110,q:.6},{dpi:96,q:.52},{dpi:84,q:.45},{dpi:72,q:.38},{dpi:60,q:.32},{dpi:50,q:.26}];
+async function renderPdf(pdf,L,prog){
+ let doc=null;
+ for(let i=1;i<=pdf.numPages;i++){
+  prog('halaman '+i+' dari '+pdf.numPages);
+  const pg=await pdf.getPage(i),v1=pg.getViewport({scale:1}),v=pg.getViewport({scale:L.dpi/72});
+  const c=document.createElement('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  await pg.render({canvasContext:x,viewport:v}).promise;
+  const img=c.toDataURL('image/jpeg',L.q);c.width=c.height=0;
+  const w=v1.width,h=v1.height,o=w>h?'l':'p';
+  if(!doc)doc=new jspdf.jsPDF({unit:'pt',format:[w,h],orientation:o,compress:true});else doc.addPage([w,h],o);
+  doc.addImage(img,'JPEG',0,0,w,h,undefined,'FAST');pg.cleanup();
+ }
+ return doc.output('blob');
+}
+async function doPdf(f,prog){
+ const name=f.name.replace(/\.pdf$/i,'')+'-kecil.pdf';
+ const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;
+ try{
+  if($('pMode').value==='lvl')return {blob:await renderPdf(pdf,LVL[$('pLvl').value],prog),name};
+  const T=Math.max(1,parseFloat(String($('pTarget').value).replace(',','.'))||500)*($('pUnit').value==='mb'?1048576:1024);
+  if(f.size<=T)return {blob:f,name:f.name,already:true,target:T};
+  let lo=0,hi=LADDER.length-1,best=null,small=null,n=0;
+  while(lo<=hi){
+   const m=(lo+hi)>>1;n++;
+   const bl=await renderPdf(pdf,LADDER[m],s=>prog('percobaan '+n+', '+s));
+   if(!small||bl.size<small.size)small=bl;
+   if(bl.size<=T){best=bl;hi=m-1}else lo=m+1;
+  }
+  return {blob:best||small,name,miss:!best,target:T};
+ }finally{pdf.destroy()}
+}
+
+// ---------- zip ----------
+async function doZip(prog){
+ const z=new JSZip(),used={};
+ files.forEach(f=>{let n=f.name;if(used[n]){const i=n.lastIndexOf('.');n=(i>0?n.slice(0,i):n)+' ('+(++used[f.name])+')'+(i>0?n.slice(i):'')}else used[n]=1;z.file(n,f)});
+ const blob=await z.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:9}},m=>prog(Math.round(m.percent)+'%'));
+ const nm=($('zName').value.trim()||'berkas').replace(/[^\p{L}\p{N} ._-]/gu,'')+'.zip';
+ return {blob,name:nm};
+}
+
+// ---------- hasil ----------
+function rowHTML(o,i){
+ const pct=o.before?Math.round((1-o.blob.size/o.before)*100):0;
+ const w=o.before?Math.max(2,Math.min(100,o.blob.size/o.before*100)):100;
+ const nt=o.err?o.err:o.already?'File asli sudah di bawah target '+kb(o.target)+', jadi tidak diubah.':o.miss&&!o.kept?'Belum mencapai target '+kb(o.target)+'. Ini ukuran terkecil yang bisa dicapai; coba pisah PDF per bagian atau scan ulang dengan resolusi lebih rendah.':o.kept?'Hasil tidak lebih kecil, jadi file asli dipakai.':o.target?'Sesuai target '+kb(o.target)+'.':'';
+ const note=nt?'<div class="'+((o.miss&&!o.kept&&!o.already)||o.err?'warn':'hint')+'" style="margin-top:6px">'+esc(nt)+'</div>':'';
+ return `<div class="row"><div class="rtop"><span class="rname">${esc(o.name)}</span><span class="save">${pct>0?'−'+pct+'%':'tetap'}</span></div>
+ <div class="bar"><span>Sebelum</span><i class="b" style="width:100%"></i><em>${kb(o.before)}</em></div>
+ <div class="bar"><span>Sesudah</span><i class="a" style="width:${w}%"></i><em>${kb(o.blob.size)}</em></div>${note}
+ <div class="btns">${induk?`<button class="rbtn kk" data-k="${i}">Simpan ke KeepsKu</button>`:''}<button class="rbtn" data-i="${i}">Unduh</button>${canShare?`<button class="rbtn sh" data-s="${i}">Bagikan</button>`:''}</div></div>`;
+}
+function render(extra=''){
+ let h=extra+outs.map(rowHTML).join('');
+ if(outs.length>1)h+=induk?`<button class="all" id="allk">Simpan semua ke KeepsKu</button>`:`<button class="all" id="all">Unduh semua (satu ZIP)</button>`;
+ $('res').innerHTML=h;
+}
+async function save(blob,name){
+ if(induk){kirim('unduh',[toFile(blob,name)]);return}
+ Riwayat.add(toFile(blob,name),'Kompres');
+ try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);flash('Mengunduh '+name+' ke folder Download.')}
+ catch(e){flash('Gagal mengunduh. Coba tombol Bagikan.')}
+}
+const MIME={jpg:'image/jpeg',webp:'image/webp',png:'image/png',pdf:'application/pdf',zip:'application/zip'};
+const toFile=(blob,name)=>new File([blob],name,{type:blob.type||MIME[name.split('.').pop().toLowerCase()]||'application/octet-stream'});
+const canShare=(()=>{try{return !!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.txt',{type:'text/plain'})]}))}catch(e){return false}})();
+async function share(blob,name){
+ try{await navigator.share({files:[toFile(blob,name)]});Riwayat.add(toFile(blob,name),'Kompres')}
+ catch(e){if(e&&e.name!=='AbortError')flash('Tidak bisa membagikan file ini. Pakai tombol Unduh.')}
+}
+function flash(t){const d=document.createElement('div');d.className='msg';d.textContent=t;$('res').prepend(d);setTimeout(()=>d.remove(),6000)}
+$('res').addEventListener('click',async e=>{
+ const kk=e.target.closest('.kk');if(kk){const o=outs[+kk.dataset.k];kirim('simpan',[toFile(o.blob,o.name)]);return}
+ if(e.target.id==='allk'){const pakai={};kirim('simpan',outs.map(o=>{let n=o.name;while(pakai[n]){const i=n.lastIndexOf('.');n=n.slice(0,i)+' (2)'+n.slice(i)}pakai[n]=1;return toFile(o.blob,n)}));return}
+ const b=e.target.closest('.rbtn');if(b){const o=outs[+(b.dataset.s??b.dataset.i)];b.dataset.s!=null?share(o.blob,o.name):save(o.blob,o.name);return}
+ if(e.target.id==='all'){const z=new JSZip();outs.forEach(o=>z.file(o.name,o.blob));save(await z.generateAsync({type:'blob'}),'hasil-kompres.zip')}
+});
+
+$('go').addEventListener('click',async()=>{
+ if(busy||!files.length)return;busy=true;$('go').disabled=true;outs=[];
+ const P=t=>{$('res').innerHTML='<div class="prog">Memproses '+esc(t)+'…</div>'+outs.map(rowHTML).join('')};
+ try{
+  if(mode==='zip'){
+   if(!window.JSZip)throw new Error('Pustaka ZIP gagal dimuat. Tutup lalu buka ulang aplikasi.');
+   const r=await doZip(p=>P('ZIP '+p));r.before=files.reduce((a,f)=>a+f.size,0);outs=[r];
+  }else{
+   if(mode==='pdf'&&!(window.pdfjsLib&&window.jspdf))throw new Error('Pustaka PDF gagal dimuat. Tutup lalu buka ulang aplikasi.');
+   for(let i=0;i<files.length;i++){
+    const f=files[i],tag=(files.length>1?'('+(i+1)+'/'+files.length+') ':'')+f.name;
+    try{
+     const r=mode==='foto'?await (P(tag),doFoto(f)):await doPdf(f,s=>P(tag+', '+s));
+     r.before=f.size;if(r.blob.size>=f.size){r.blob=f;r.name=f.name;r.kept=true}
+     outs.push(r);
+    }catch(err){outs.push({blob:f,name:f.name,before:f.size,kept:true,err:(mode==='pdf'?'PDF ini tidak bisa dibaca (rusak atau berkata sandi). ':'Foto ini tidak bisa dibaca. ')+'File asli tidak diubah.'})}
+   }
+  }
+  render();
+ }catch(err){$('res').innerHTML='<div class="msg">'+esc(err.message||'Terjadi kesalahan.')+'</div>'}
+ busy=false;showPicked();
+});
+
+if(!induk&&'serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+try{const m=localStorage.getItem('kompres-mode');if(m&&MODES[m])setMode(m)}catch(e){}
+// File kiriman dari KeepsKu atau dari tab Riwayat
+function terima(list){const pdf=list.every(f=>/\.pdf$/i.test(f.name)),foto=list.every(f=>/\.(jpe?g|png|webp)$/i.test(f.name));setMode(pdf?'pdf':foto?'foto':'zip');take(list)}
+if(induk){
+ document.documentElement.classList.add('induk');document.querySelector('.top h1').textContent='Kompres';
+ $('btnTutup').hidden=false;$('btnTutup').onclick=()=>kirim('tutup',[]);
+ addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data&&e.data.kompres==='isi')terima(e.data.files)});
+ kirim('siap',[]);
+}else{
+ let id=null;try{id=localStorage.getItem('km_import');localStorage.removeItem('km_import')}catch(e){}
+ if(id)Riwayat.get(id).then(r=>{if(r)terima([toFile(r.blob,r.name)])});
+}
+}
+</script>
+</body>
+</html>

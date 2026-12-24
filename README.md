@@ -11,6 +11,7 @@ Tanpa iklan, tanpa server: semua diproses di HP.
 ## Isi folder
 - `index.html` — tab Scan
 - `edit.html` — tab Edit PDF
+- `kompres.html` — tab Kompres: foto, PDF (target ukuran), dan ZIP. Dari Kompres File; juga dipakai KeepsKu.
 - `riwayat.html` — tab Riwayat (40 file terakhir disimpan di perangkat)
 - `common.js` — kode bersama (riwayat, pencarian ukuran maksimal KB)
 - `sw.js` — mode offline. **Naikkan `VERSI`** setiap kali `index.html` diubah.

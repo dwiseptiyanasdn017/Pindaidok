@@ -91,6 +91,10 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
 .ed-tools{display:flex;gap:8px;overflow-x:auto;padding:10px max(14px,env(safe-area-inset-right,0px)) 4px max(14px,env(safe-area-inset-left,0px))}
 .chip{flex:none;border:1px solid #3a4553;background:#18202a;color:var(--stage-ink);border-radius:999px;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .chip[aria-pressed="true"]{background:#e8edf2;color:#0c1015;border-color:#e8edf2;font-weight:600}
+.fchip{flex:none;width:84px;background:none;border:0;color:var(--stage-ink);padding:0 0 4px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;line-height:1.25;text-align:center}
+.fchip canvas{width:72px;height:84px;border-radius:8px;background:#fff;outline:1px solid #3a4553}
+.fchip[aria-pressed="true"]{font-weight:700}
+.fchip[aria-pressed="true"] canvas{outline:3px solid #5d9ce2}
 .ed-foot{display:flex;gap:10px;padding:10px max(14px,env(safe-area-inset-right,0px)) 12px max(14px,env(safe-area-inset-left,0px))}
 .ed-foot .btn{flex:1;background:#18202a;border-color:#3a4553;color:var(--stage-ink)}
 .ed-foot .btn.primary{background:#5d9ce2;border-color:#5d9ce2;color:#0b1420}
@@ -182,10 +186,6 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
     <button class="chip" id="edFull"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/></svg>Seluruh foto</button>
   </div>
   <div class="ed-tools" id="toolsFilter" hidden>
-    <button class="chip" data-f="tajam">Tajam</button>
-    <button class="chip" data-f="abu">Abu-abu</button>
-    <button class="chip" data-f="hp">Hitam-putih</button>
-    <button class="chip" data-f="asli">Asli</button>
   </div>
   <div class="ed-foot">
     <button class="btn" id="edBack" hidden>Kembali</button>
@@ -255,7 +255,11 @@ const QUALITY = {
   sedang: {side:1754, q:0.78},
   tinggi: {side:2400, q:0.9}
 };
-const FILTER_NAMES = {tajam:'Tajam', abu:'Abu-abu', hp:'Hitam-putih', asli:'Asli'};
+const FILTER_NAMES = {tajam:'Tajam', cerah:'Warna cerah', bersih:'Bersih alami', pensil:'Tulisan jelas', halus:'Fotokopi halus',
+  hp:'Hitam-putih', abu:'Abu-abu', tinta:'Hapus tinta warna', asli:'Foto asli'};
+const FILTER_HINTS = {tajam:'kertas putih, tulisan tegas', cerah:'warna gambar lebih hidup', bersih:'bayangan hilang, warna lembut',
+  pensil:'menebalkan pensil dan tinta pudar', halus:'hitam-putih dengan huruf rapi', hp:'dua warna, file kecil', abu:'tanpa warna',
+  tinta:'coretan merah/biru dihapus', asli:'tanpa filter, untuk pas foto'};
 const $ = id => document.getElementById(id);
 
 /* ====== Penyimpanan lokal (IndexedDB + localStorage) ====== */
@@ -282,6 +286,7 @@ const DB = {
 /* ====== State ====== */
 let pages = [];               // {id, orig, out, w, h, corners, rot, filter, url}
 let defFilter = LS.get('filter', 'tajam');
+if (defFilter==='asli' || !FILTER_NAMES[defFilter]) defFilter='tajam';   // scan baru selalu memakai filter, bukan foto asli
 let exportOpt = Object.assign({fmt:'pdf', q:'sedang', margin:false, layout:'biasa', foto:'3x4', jumlah:'8', maxKB:500}, LS.get('export', {}));
 
 /* ====== Util ====== */
@@ -475,26 +480,39 @@ function applyFilter(img, f){
   for (let i=0,k=0;i<N;i++,k+=4) L[i]=0.299*d[k]+0.587*d[k+1]+0.114*d[k+2];
   const bm=backgroundMap(L,W,H);
   // Penyeimbang putih: rata-rata warna piksel kertas dibuat netral (menghilangkan rona kuning/biru)
+  const COLOR = {tajam:{lo:56,s:1.25,w:1.13}, cerah:{lo:72,s:1.7,w:1.14}, bersih:{lo:0,s:1.08,w:1.1}, tinta:{lo:0,s:1,w:1.16}}[f];
   let gr=1, gg0=1, gb=1;
-  if (f==='tajam'){
+  if (COLOR){
     let sr=0,sg=0,sb=0,n=0;
     for (let y=0;y<H;y+=4) for (let x=0;x<W;x+=4){ const i=y*W+x, k=i*4; if (L[i]>0.85*bgAt(bm,x,y)){ sr+=d[k]; sg+=d[k+1]; sb+=d[k+2]; n++; } }
     if (n>50){ sr/=n; sg/=n; sb/=n; const m=(sr+sg+sb)/3; gr=m/sr; gg0=m/sg; gb=m/sb; }
   }
-  const LO=48, SC=255/(255-LO);
-  const curve = v => { v=(v-LO)*SC; return v<0?0:v>255?255:v; };
+  const curve = (v,lo) => { v=(v-lo)*255/(255-lo); return v<0?0:v>255?255:v; };
+  // Filter satu warna: v = kecerahan setelah kertas dibuat putih (0–255)
+  const tone = {
+    abu:    v => curve(v*1.12,56),
+    hp:     v => curve(v,48)<190?0:255,
+    halus:  v => { let t=(v-150)/65; t=t<0?0:t>1?1:t; return 255*t*t*(3-2*t); },      // tepi huruf tetap halus
+    pensil: v => { let k=(255-v)/255-0.09; k=k<0?0:k*3; return 255*(1-(k>1?1:k)); },   // goresan tipis digelapkan
+    tinta:  v => curve(v,90)
+  }[f];
   for (let y=0,i=0;y<H;y++){
     for (let x=0;x<W;x++,i++){
       const k=i*4, m=255/bgAt(bm,x,y);
-      if (f==='tajam'){
-        let r=curve(d[k]*gr*m), gg=curve(d[k+1]*gg0*m), b=curve(d[k+2]*gb*m);
-        const l=0.299*r+0.587*gg+0.114*b, S=1.25;
+      if (COLOR){
+        const {lo,s:S,w}=COLOR, q=m*w;
+        let r=curve(d[k]*gr*q,lo), gg=curve(d[k+1]*gg0*q,lo), b=curve(d[k+2]*gb*q,lo);
+        if (f==='tinta'){                         // piksel berwarna didorong ke putih, tinta hitam tetap
+          const mx=Math.max(r,gg,b), c=mx-Math.min(r,gg,b);
+          d[k]=d[k+1]=d[k+2]=tone(Math.min(255, mx+(c>25?(c-25)*2.2:0)));
+          continue;
+        }
+        const l=0.299*r+0.587*gg+0.114*b;
         r=l+(r-l)*S; gg=l+(gg-l)*S; b=l+(b-l)*S;
         d[k]=r<0?0:r>255?255:r; d[k+1]=gg<0?0:gg>255?255:gg; d[k+2]=b<0?0:b>255?255:b;
       } else {
-        const v=curve(L[i]*m);
-        const o = f==='hp' ? (v<190?0:255) : v;
-        d[k]=d[k+1]=d[k+2]=o;
+        const v=L[i]*m;
+        d[k]=d[k+1]=d[k+2]=tone(v>255?255:v);
       }
     }
   }
@@ -641,7 +659,7 @@ function setStep(n){
   $('edSaveMore').hidden = !(n===2 && ed.isNew && ed.fromCamera);
   $('edNext').textContent = n===1 ? 'Lanjut' : 'Simpan';
   $('edStep').textContent = n===1 ? '1/2 Potong' : '2/2 Filter';
-  $('edHint').textContent = n===1 ? 'Geser titik sudut ke tepi kertas' : FILTER_NAMES[ed.filter];
+  $('edHint').textContent = n===1 ? 'Geser titik sudut ke tepi kertas' : filterHint();
   document.querySelectorAll('#toolsFilter [data-f]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.f===ed.filter));
   if (n===2) buildPreview(); else draw();
 }
@@ -718,14 +736,27 @@ async function buildPreview(){
   busy(true,'Merapikan…'); await tick();
   try{
     ed.previewBase = warp(srcData(), ed.corners, MAX_PREVIEW);
-    renderPreview();
+    renderPreview(); renderThumbs();
   } finally { busy(false); }
+}
+const filterHint = ()=>FILTER_NAMES[ed.filter]+': '+FILTER_HINTS[ed.filter];
+/* Contoh kecil hasil tiap filter dari halaman yang sedang dibuka */
+function renderThumbs(){
+  const b=ed.previewBase, k=Math.min(1, 240/Math.max(b.width,b.height)), w=Math.max(1,Math.round(b.width*k)), h=Math.max(1,Math.round(b.height*k));
+  const small=canvas(w,h), x=small.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(imageDataToCanvas(b),0,0,w,h);
+  document.querySelectorAll('#toolsFilter [data-f]').forEach(el=>{
+    const id=x.getImageData(0,0,w,h); applyFilter(id, el.dataset.f);
+    const src=rotateCanvas(imageDataToCanvas(id), ed.rot), t=el.querySelector('canvas'), g=t.getContext('2d');
+    const z=Math.max(t.width/src.width, t.height/src.height);                       // penuhi kotak, ambil bagian atas
+    g.imageSmoothingQuality='high'; g.drawImage(src, (t.width-src.width*z)/2, 0, src.width*z, src.height*z);
+  });
+  const on=$('toolsFilter').querySelector('[aria-pressed="true"]'); if (on) on.scrollIntoView({inline:'center', block:'nearest'});
 }
 function renderPreview(){
   const b=ed.previewBase; const copy=new ImageData(new Uint8ClampedArray(b.data), b.width, b.height);
   applyFilter(copy, ed.filter);
   ed.preview=rotateCanvas(imageDataToCanvas(copy), ed.rot);
-  $('edHint').textContent=FILTER_NAMES[ed.filter];
+  $('edHint').textContent=filterHint();
   draw();
 }
 
@@ -736,12 +767,13 @@ $('edDetect').onclick = async ()=>{
   else toast('Tepi tidak ditemukan. Geser sudut secara manual.');
 };
 $('edFull').onclick = ()=>{ ed.corners=fullCorners(ed.page.w, ed.page.h); draw(); };
+$('toolsFilter').innerHTML = Object.entries(FILTER_NAMES).map(([k,n])=>`<button class="fchip" data-f="${k}"><canvas width="144" height="168" aria-hidden="true"></canvas>${n}</button>`).join('');
 document.querySelectorAll('#toolsFilter [data-f]').forEach(b=>b.onclick=()=>{
   ed.filter=b.dataset.f;
   document.querySelectorAll('#toolsFilter [data-f]').forEach(x=>x.setAttribute('aria-pressed', x===b));
   renderPreview();
 });
-$('edRot').onclick = ()=>{ ed.rot=(ed.rot+1)%4; renderPreview(); };
+$('edRot').onclick = ()=>{ ed.rot=(ed.rot+1)%4; renderPreview(); renderThumbs(); };
 $('edCancel').onclick = closeEditor;
 $('edBack').onclick = ()=>setStep(1);
 $('edNext').onclick = ()=>{
@@ -757,7 +789,7 @@ async function saveEditor(more){
     p.corners=ed.corners.map(c=>({...c})); p.rot=ed.rot; p.filter=ed.filter;
     const out=processToCanvas(srcData(), p.corners, p.filter, p.rot, MAX_ORIG);
     p.out=await toBlob(out,'image/jpeg',0.9);
-    defFilter=ed.filter; LS.set('filter', defFilter);
+    if (ed.filter!=='asli'){ defFilter=ed.filter; LS.set('filter', defFilter); }
     if (ed.isNew) await addPage(p); else await updatePage(p);
     closeEditor(); busy(false);
     if (more) $('inCam').click();
@@ -868,7 +900,7 @@ async function updateSizes(){
   }
 }
 const NOTES={ kartu:'Scan bagian depan lalu belakang secara berurutan. Tiap 2 halaman dijadikan 1 lembar A4 dengan ukuran kartu asli, siap difotokopi atau dicetak.',
-  pasfoto:'Foto dipotong di bagian tengah sesuai ukuran. Untuk foto, pilih filter Asli saat scan. Satu halaman scan menjadi satu lembar A4 berisi beberapa salinan.' };
+  pasfoto:'Foto dipotong di bagian tengah sesuai ukuran. Untuk foto, pilih filter Foto asli saat scan. Satu halaman scan menjadi satu lembar A4 berisi beberapa salinan.' };
 function syncExportUI(){
   ['segFmt:fmt','segQ:q','segLayout:layout','segFoto:foto','segJml:jumlah'].forEach(t=>{ const [id,k]=t.split(':'); document.querySelectorAll(`#${id} button`).forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===exportOpt[k])); });
   const L=layoutOf();

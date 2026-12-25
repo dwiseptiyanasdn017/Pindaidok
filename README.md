@@ -14,6 +14,7 @@ Tanpa iklan, tanpa server: semua diproses di HP.
 - `kompres.html` — tab Kompres: foto, PDF (target ukuran), dan ZIP. Dari Kompres File; juga dipakai KeepsKu.
 - `riwayat.html` — tab Riwayat (40 file terakhir disimpan di perangkat)
 - `common.js` — kode bersama (riwayat, pencarian ukuran maksimal KB)
+- `nama.js` — nama file otomatis dari judul dokumen (OCR halaman pertama)
 - `sw.js` — mode offline. **Naikkan `VERSI`** setiap kali `index.html` diubah.
 - `vendor/opencv.js` — deteksi tepi kertas (±10 MB, diunduh sekali saat scan pertama lalu tersimpan offline)
 - `vendor/jspdf.umd.min.js`, `vendor/jszip.min.js` — pembuat PDF dan ZIP

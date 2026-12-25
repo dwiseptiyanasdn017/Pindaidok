@@ -52,8 +52,10 @@ svg.i{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-widt
 
 main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(safe-area-inset-left,0px))}
 .name-row{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
-.name-row label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
-.name-row input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
+.name-row .check{text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);min-height:44px}
+.name-row #btnNama{min-height:44px;margin-top:4px}
+.name-row label:not(.check){font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.name-row input:not([type=checkbox]){width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
 
 .empty{border:1.5px dashed var(--line);border-radius:12px;padding:28px 18px;text-align:center;color:var(--muted);background:var(--surface)}
 .empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:6px}
@@ -197,6 +199,8 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
   <div class="name-row" id="nameRow" hidden>
     <label for="fname">Nama file</label>
     <input id="fname" autocomplete="off" spellcheck="false">
+    <button class="btn" id="btnNama">Nama dari teks</button>
+    <label class="check" id="namaAutoRow"><input type="checkbox" id="namaAuto"> Beri nama otomatis setelah memindai</label>
   </div>
   <div class="empty" id="empty">
     <b>Belum ada pindaian</b>
@@ -312,6 +316,7 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="common.js"></script>
+<script src="nama.js"></script>
 <script>
 'use strict';
 /* ====== Konstanta ====== */
@@ -671,7 +676,7 @@ function saveOrder(){
 }
 function setCur(d){ cur=d; pages=d?d.pages:[]; if (d) $('fname').value=d.name; }
 async function addPage(p){
-  if (!cur){ const t=Date.now(), d={id:uid(), name:autoName(t), t, pages:[]}; docs.unshift(d); setCur(d); }
+  if (!cur){ const t=Date.now(), d={id:uid(), name:autoName(t), t, pages:[]}; docs.unshift(d); setCur(d); perluNama.add(d.id); }
   p.doc=cur.id; pages.push(p); await DB.put(p); saveOrder(); render();
 }
 async function removeDoc(d){
@@ -687,6 +692,7 @@ const ICON = {
   del:'<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
 };
 let picking=false; const picked=new Set();
+const perluNama=new Set();   // pindaian baru yang menunggu diberi nama dari teksnya
 function renderHome(){
   const el=$('home'); let html='', last=null;
   const list=docs.slice().sort((a,b)=>b.t-a.t);
@@ -705,6 +711,7 @@ function renderHome(){
   });
 }
 function render(){
+  setTimeout(namaiBaru, 0);
   const inDoc=!!cur, n=pages.length;
   $('appName').hidden=inDoc; $('btnBack').hidden=!inDoc; $('tabs').hidden=inDoc; $('btnTheme').hidden=inDoc||picking;
   $('modeRow').hidden=inDoc||picking; $('home').hidden=inDoc; $('nameRow').hidden=!inDoc; $('grid').hidden=!inDoc;
@@ -1246,6 +1253,41 @@ $('btnGal').onclick = ()=>{ loadCV().catch(()=>{}); $('inGal').click(); };
 $('inCam').onchange = e=>{ const f=e.target.files; handleFiles(f, true).finally(()=>e.target.value=''); };
 $('inGal').onchange = e=>{ const f=e.target.files; handleFiles(f, false).finally(()=>e.target.value=''); };
 $('fname').onchange = e=>{ if (!cur) return; cur.name=e.target.value=safeName(e.target.value); saveOrder(); };
+
+/* ====== Nama file dari teks halaman pertama ====== */
+const namaBawaan=d=>/^Scan \d{1,2} [A-Z][a-z]{2} \d{4} \d\d\.\d\d( \(\d+\))?$/.test(d.name);
+async function namaDariTeks(d){
+  const p=d.pages[0]; if (!p || !p.out) return '';
+  const b=await loadBitmap(p.out), w=b.width||b.naturalWidth, h=b.height||b.naturalHeight, k=Math.min(1.5, 2000/Math.max(w,h));
+  const c=canvas(w*k, h*k*(h>w*1.2 ? 0.6 : 1)); c.getContext('2d').drawImage(b,0,0,w*k,h*k); closeBmp(b);   // judul ada di bagian atas halaman
+  const j=await NamaOtomatis.dariKanvas(c); if (!j) return '';
+  const t=new Date(d.t), dasar=safeName(`${j} ${t.getDate()} ${BLN[t.getMonth()].slice(0,3)} ${t.getFullYear()}`);
+  let n=dasar, i=2; while (docs.some(x=>x!==d && x.name===n)) n=`${dasar} (${i++})`; return n;
+}
+function pakaiNama(d, n){ d.name=n; saveOrder(); if (cur===d) $('fname').value=n; else if (!cur) render(); }
+let sedangNamai=false;
+async function namaiBaru(){   // berjalan di belakang layar; nama yang sudah diubah sendiri tidak disentuh
+  if (sedangNamai || !perluNama.size || !$('cam').hidden || !$('editor').hidden) return;
+  sedangNamai=true;
+  try{
+    while (perluNama.size && $('cam').hidden && $('editor').hidden){
+      const id=perluNama.values().next().value, d=docs.find(x=>x.id===id); perluNama.delete(id);
+      if (!d || !$('namaAuto').checked || !namaBawaan(d)) continue;
+      const n=await namaDariTeks(d);
+      while (!$('exportSheet').hidden || document.activeElement===$('fname')) await new Promise(r=>setTimeout(r,400));
+      if (n && docs.includes(d) && namaBawaan(d)){ pakaiNama(d,n); toast('Nama file: '+n, 3500); }
+    }
+  }catch(e){ console.warn('nama otomatis', e); }   // mis. sedang offline sebelum pembaca teks pernah diunduh: nama tanggal tetap dipakai
+  finally{ sedangNamai=false; }
+}
+$('namaAuto').checked=LS.get('namaAuto', true);
+$('namaAuto').onchange=e=>LS.set('namaAuto', e.target.checked);
+$('btnNama').onclick=async ev=>{
+  const b=ev.currentTarget, d=cur; if (!d) return; b.disabled=true; b.textContent='Membaca…';
+  try{ const n=await namaDariTeks(d); if (n && docs.includes(d)) pakaiNama(d,n); else if (!n) toast('Judul tidak terbaca. Tulis nama file sendiri.', 3500); }
+  catch(e){ toast('Pembaca teks belum bisa dimuat. Perlu internet saat pertama dipakai (±5 MB).', 4500); }
+  finally{ b.disabled=false; b.textContent='Nama dari teks'; }
+};
 
 /* ====== Mulai ====== */
 (async function init(){

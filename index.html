@@ -1264,7 +1264,7 @@ async function namaDariTeks(d){
   const t=new Date(d.t), dasar=safeName(`${j} ${t.getDate()} ${BLN[t.getMonth()].slice(0,3)} ${t.getFullYear()}`);
   let n=dasar, i=2; while (docs.some(x=>x!==d && x.name===n)) n=`${dasar} (${i++})`; return n;
 }
-function pakaiNama(d, n){ d.name=n; saveOrder(); if (cur===d) $('fname').value=n; else if (!cur) render(); }
+function pakaiNama(d, n){ d.name=n; saveOrder(); if (cur===d) $('fname').value=n; else if (!cur) render(); if (cur===d && !$('exportSheet').hidden) updateSizes(); }
 let sedangNamai=false;
 async function namaiBaru(){   // berjalan di belakang layar; nama yang sudah diubah sendiri tidak disentuh
   if (sedangNamai || !perluNama.size || !$('cam').hidden || !$('editor').hidden) return;
@@ -1274,7 +1274,7 @@ async function namaiBaru(){   // berjalan di belakang layar; nama yang sudah diu
       const id=perluNama.values().next().value, d=docs.find(x=>x.id===id); perluNama.delete(id);
       if (!d || !$('namaAuto').checked || !namaBawaan(d)) continue;
       const n=await namaDariTeks(d);
-      while (!$('exportSheet').hidden || document.activeElement===$('fname')) await new Promise(r=>setTimeout(r,400));
+      while (!$('busy').hidden || document.activeElement===$('fname')) await new Promise(r=>setTimeout(r,400));
       if (n && docs.includes(d) && namaBawaan(d)){ pakaiNama(d,n); toast('Nama file: '+n, 3500); }
     }
   }catch(e){ console.warn('nama otomatis', e); }   // mis. sedang offline sebelum pembaca teks pernah diunduh: nama tanggal tetap dipakai

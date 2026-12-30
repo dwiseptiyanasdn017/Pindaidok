@@ -254,6 +254,7 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
   <div class="ed-tools" id="toolsCrop">
     <button class="chip" id="edDetect"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Deteksi otomatis</button>
     <button class="chip" id="edFull"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/></svg>Seluruh foto</button>
+    <button class="chip" id="edTepi" aria-pressed="true" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 6c5 3 11 3 16 0M4 18c5-3 11-3 16 0"/></svg>Ikuti lengkung</button>
   </div>
   <div class="ed-tools" id="toolsFilter" hidden>
   </div>
@@ -313,14 +314,14 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(sa
 <div class="toast" id="toast" hidden></div>
 <div class="busy" id="busy" hidden><div class="spin"></div><div id="busyText">Memproses…</div></div>
 
-<script src="vendor/jspdf.umd.min.js"></script>
-<script src="vendor/jszip.min.js"></script>
+<script src="vendor/jspdf.umd.min.js" defer></script>
+<script src="vendor/jszip.min.js" defer></script>
 <script src="common.js"></script>
+<script src="mesin.js"></script>
 <script src="nama.js"></script>
 <script>
 'use strict';
 /* ====== Konstanta ====== */
-const MAX_ORIG = 2400;     // sisi terpanjang foto asli yang disimpan (≈ A4 200 dpi)
 const MAX_PREVIEW = 1100;  // pratinjau filter
 const QUALITY = {
   kecil:  {side:1240, q:0.62},
@@ -349,14 +350,14 @@ const DB = {
     }catch(e){ res(false); } }); },
   tx(mode){ return this.db.transaction('pages', mode).objectStore('pages'); },
   req(r){ return new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); },
-  async put(p){ if(!this.db) return; const {id,orig,out,w,h,corners,rot,filter,doc} = p; try{ await this.req(this.tx('readwrite').put({id,orig,out,w,h,corners,rot,filter,doc})); }catch(e){ console.warn(e); toast('Halaman gagal disimpan. Ruang HP mungkin penuh.', 5000); } },
+  async put(p){ if(!this.db) return; const {id,orig,out,w,h,corners,tepi=null,rot,filter,doc} = p; try{ await this.req(this.tx("readwrite").put({id,orig,out,w,h,corners,tepi,rot,filter,doc})); }catch(e){ console.warn(e); toast('Halaman gagal disimpan. Ruang HP mungkin penuh.', 5000); } },
   async del(id){ if(!this.db) return; try{ await this.req(this.tx('readwrite').delete(id)); }catch(e){} },
   async clear(){ if(!this.db) return; try{ await this.req(this.tx('readwrite').clear()); }catch(e){} },
   async all(){ if(!this.db) return []; try{ return await this.req(this.tx('readonly').getAll()); }catch(e){ return []; } }
 };
 
 /* ====== State ====== */
-let docs = [];                // pindaian: {id, name, t (waktu), pages:[{id, orig, out, w, h, corners, rot, filter, doc, url}]}
+let docs = [];                // pindaian: {id, name, t (waktu), pages:[{id, orig, out, w, h, corners, tepi (lengkung tiap sisi), rot, filter, doc, url}]}
 let cur = null;               // pindaian yang sedang dibuka; null = beranda
 let pages = [];               // halaman milik pindaian yang dibuka (rujukan ke cur.pages)
 let mode = LS.get('mode', 'banyak')==='tunggal' ? 'tunggal' : 'banyak';
@@ -393,263 +394,30 @@ function autoName(t){
 }
 const esc=s=>s.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-/* ====== OpenCV (deteksi tepi) — dimuat saat pertama dibutuhkan ====== */
-let CV = null, cvPromise = null;
-function loadCV(){
-  if (CV) return Promise.resolve(CV);
-  if (cvPromise) return cvPromise;
-  cvPromise = new Promise((res, rej) => {
-    const s = document.createElement('script');
-    s.src = 'vendor/opencv.js'; s.async = true;
-    s.onload = async () => {
-      try{
-        let c = window.cv;
-        if (c && !c.Mat && typeof c.then === 'function'){
-          c = await Promise.race([ new Promise(r => c.then(m => { if (m && m.then) { try{ delete m.then; }catch(e){} } r(m); })),
-                                   new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')), 30000)) ]);
-        }
-        if (c && !c.Mat){ await new Promise(r => { c.onRuntimeInitialized = r; }); }
-        CV = c; window.cv = c; res(c);
-      }catch(e){ rej(e); }
-    };
-    s.onerror = () => rej(new Error('Pendeteksi tepi tidak bisa dimuat'));
-    document.head.appendChild(s);
-  });
-  cvPromise.catch(() => { cvPromise = null; });
-  return cvPromise;
-}
-async function ensureCV(){
-  if (CV) return CV;
-  busy(true, 'Memuat pendeteksi tepi…\n(hanya lama saat pertama kali)');
-  try{ return await loadCV(); }catch(e){ toast('Deteksi otomatis tidak tersedia. Atur sudut secara manual.'); return null; }
-  finally{ busy(false); }
-}
+/* ====== Mesin pemindai (mesin.js) ======
+   olah: foto resolusi penuh; intai: gambar kecil dari kamera. Dua Worker supaya kamera tetap lancar selagi halaman diproses. */
+const olah = Mesin.buka('mesin.js'), intai = Mesin.buka('mesin.js');
 
-function orderCorners(pts){
-  const cx = pts.reduce((s,p)=>s+p.x,0)/4, cy = pts.reduce((s,p)=>s+p.y,0)/4;
-  const s = pts.slice().sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx)); // tl,tr,br,bl (koordinat layar)
-  let k=0, best=Infinity; s.forEach((p,i)=>{ if(p.x+p.y<best){best=p.x+p.y;k=i;} });
-  return [0,1,2,3].map(i=>s[(i+k)%4]);
-}
 function fullCorners(w,h){ return [{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}]; }
 
-/* src: canvas atau bitmap berukuran w×h. Mengembalikan 4 sudut (koordinat w×h) atau null. */
-function detectCorners(src, w, h, strict){   // strict: hanya bentuk segi empat yang jelas (dipakai kamera langsung)
-  if (!CV) return null;
-  const cv = CV;
-  const sc = Math.min(1, 500/Math.max(w,h));
-  const sw = Math.round(w*sc), sh = Math.round(h*sc);
-  const c = canvas(sw, sh), x = c.getContext('2d', {willReadFrequently:true});
-  x.drawImage(src, 0, 0, sw, sh);
-  const mats = [];
-  const M = m => (mats.push(m), m);
-  try{
-    const img = M(cv.matFromImageData(x.getImageData(0,0,sw,sh)));
-    const gray = M(new cv.Mat()); cv.cvtColor(img, gray, cv.COLOR_RGBA2GRAY);
-    cv.GaussianBlur(gray, gray, new cv.Size(5,5), 0);
-    const minArea = 0.15*sw*sh;
-    const tryEdges = (edges) => {
-      const k = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3,3)));
-      cv.dilate(edges, edges, k);
-      const cs = M(new cv.MatVector()), hi = M(new cv.Mat());
-      cv.findContours(edges, cs, hi, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-      let best = null, bestA = 0, big = null, bigA = 0;
-      for (let i=0;i<cs.size();i++){
-        const ct = cs.get(i); const a = cv.contourArea(ct);
-        if (a < minArea || (strict && a > 0.97*sw*sh)){ ct.delete(); continue; }
-        const peri = cv.arcLength(ct, true), ap = new cv.Mat();
-        cv.approxPolyDP(ct, ap, 0.02*peri, true);
-        if (ap.rows===4 && cv.isContourConvex(ap) && a>bestA){ bestA=a; best=Array.from(ap.data32S); }
-        ap.delete();
-        if (a>bigA){ if(big) big.delete(); big=ct; bigA=a; } else ct.delete();
-      }
-      if (!best && big && !strict){ // cadangan: lambung cembung kontur terbesar, disederhanakan sampai 4 titik
-        const hull = new cv.Mat(); cv.convexHull(big, hull, false, true);
-        const per = cv.arcLength(hull, true);
-        for (let e=0.02; e<=0.12 && !best; e+=0.01){
-          const ap = new cv.Mat(); cv.approxPolyDP(hull, ap, e*per, true);
-          if (ap.rows===4) best = Array.from(ap.data32S);
-          ap.delete();
-        }
-        hull.delete();
-      }
-      if (big) big.delete();
-      return best;
-    };
-    let pts = null;
-    const e1 = M(new cv.Mat()); cv.Canny(gray, e1, 50, 150); pts = tryEdges(e1);
-    if (!pts){ const e2 = M(new cv.Mat()); cv.threshold(gray, e2, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU); pts = tryEdges(e2); }
-    if (!pts) return null;
-    const out = [];
-    for (let i=0;i<4;i++) out.push({x:Math.min(w,Math.max(0,pts[i*2]/sc)), y:Math.min(h,Math.max(0,pts[i*2+1]/sc))});
-    return orderCorners(out);
-  }catch(e){ console.warn('deteksi gagal', e); return null; }
-  finally{ mats.forEach(m=>{ try{ m.delete(); }catch(e){} }); }
-}
-
-/* ====== Koreksi perspektif (homografi) ====== */
-function solve(A, b){ // eliminasi Gauss, 8×8
-  const n=b.length;
-  for (let i=0;i<n;i++){
-    let p=i; for (let r=i+1;r<n;r++) if (Math.abs(A[r][i])>Math.abs(A[p][i])) p=r;
-    [A[i],A[p]]=[A[p],A[i]]; [b[i],b[p]]=[b[p],b[i]];
-    for (let r=i+1;r<n;r++){ const f=A[r][i]/A[i][i]; for (let c=i;c<n;c++) A[r][c]-=f*A[i][c]; b[r]-=f*b[i]; }
-  }
-  const x=new Array(n).fill(0);
-  for (let i=n-1;i>=0;i--){ let s=b[i]; for (let c=i+1;c<n;c++) s-=A[i][c]*x[c]; x[i]=s/A[i][i]; }
-  return x;
-}
-function homography(dst, src){ // memetakan titik dst → src
-  const A=[], b=[];
-  for (let i=0;i<4;i++){
-    const {x,y}=dst[i], {x:u,y:v}=src[i];
-    A.push([x,y,1,0,0,0,-x*u,-y*u]); b.push(u);
-    A.push([0,0,0,x,y,1,-x*v,-y*v]); b.push(v);
-  }
-  return solve(A,b);
-}
 const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
-function outSize(c, maxSide){
-  let W = Math.max(dist(c[0],c[1]), dist(c[3],c[2])), H = Math.max(dist(c[0],c[3]), dist(c[1],c[2]));
-  const s = Math.min(1, maxSide/Math.max(W,H)); return [Math.max(8,Math.round(W*s)), Math.max(8,Math.round(H*s))];
-}
-/* srcData: ImageData sumber; corners: koordinat srcData */
-function warp(srcData, corners, maxSide){
-  const [W,H] = outSize(corners, maxSide);
-  const [a,b,c,d,e,f,g,h] = homography([{x:0,y:0},{x:W,y:0},{x:W,y:H},{x:0,y:H}], corners);
-  const out = new ImageData(W,H), o = out.data, s = srcData.data, sw = srcData.width, sh = srcData.height;
-  let k=0;
-  for (let y=0;y<H;y++){
-    const yy=y+0.5;
-    for (let x=0;x<W;x++){
-      const xx=x+0.5, den=g*xx+h*yy+1;
-      let u=(a*xx+b*yy+c)/den-0.5, v=(d*xx+e*yy+f)/den-0.5;
-      if (u<0) u=0; else if (u>sw-1.001) u=sw-1.001;
-      if (v<0) v=0; else if (v>sh-1.001) v=sh-1.001;
-      const x0=u|0, y0=v|0, fx=u-x0, fy=v-y0, i00=(y0*sw+x0)*4, i10=i00+4, i01=i00+sw*4, i11=i01+4;
-      const w00=(1-fx)*(1-fy), w10=fx*(1-fy), w01=(1-fx)*fy, w11=fx*fy;
-      o[k]  =s[i00]*w00+s[i10]*w10+s[i01]*w01+s[i11]*w11;
-      o[k+1]=s[i00+1]*w00+s[i10+1]*w10+s[i01+1]*w01+s[i11+1]*w11;
-      o[k+2]=s[i00+2]*w00+s[i10+2]*w10+s[i01+2]*w01+s[i11+2]*w11;
-      o[k+3]=255; k+=4;
-    }
-  }
-  return out;
-}
-
-/* ====== Filter dokumen ====== */
-/* Perkiraan warna kertas (latar) per blok: nilai maksimum blok lalu dihaluskan. Membuang bayangan & cahaya tidak rata. */
-function backgroundMap(L, W, H){
-  const s = Math.max(8, Math.round(Math.min(W,H)/36)), gw=Math.ceil(W/s), gh=Math.ceil(H/s);
-  let g = new Float32Array(gw*gh);
-  for (let y=0;y<H;y++){ const gy=((y/s)|0)*gw; for (let x=0;x<W;x++){ const i=gy+((x/s)|0), v=L[y*W+x]; if (v>g[i]) g[i]=v; } }
-  for (let pass=0;pass<2;pass++){
-    const t=new Float32Array(gw*gh);
-    for (let y=0;y<gh;y++) for (let x=0;x<gw;x++){
-      let sum=0,n=0;
-      for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++){ const yy=y+dy, xx=x+dx; if(yy>=0&&yy<gh&&xx>=0&&xx<gw){ sum+=g[yy*gw+xx]; n++; } }
-      t[y*gw+x]=sum/n;
-    }
-    g=t;
-  }
-  return {g, gw, gh, s};
-}
-function bgAt(bm, x, y){
-  let gx=(x+0.5)/bm.s-0.5, gy=(y+0.5)/bm.s-0.5;
-  if (gx<0) gx=0; if (gy<0) gy=0; if (gx>bm.gw-1) gx=bm.gw-1; if (gy>bm.gh-1) gy=bm.gh-1;
-  const x0=gx|0, y0=gy|0, x1=Math.min(x0+1,bm.gw-1), y1=Math.min(y0+1,bm.gh-1), fx=gx-x0, fy=gy-y0, g=bm.g;
-  const v=(g[y0*bm.gw+x0]*(1-fx)+g[y0*bm.gw+x1]*fx)*(1-fy)+(g[y1*bm.gw+x0]*(1-fx)+g[y1*bm.gw+x1]*fx)*fy;
-  return v<60?60:v;
-}
-function applyFilter(img, f){
-  if (f==='asli') return img;
-  const W=img.width, H=img.height, d=img.data, N=W*H, L=new Float32Array(N);
-  for (let i=0,k=0;i<N;i++,k+=4) L[i]=0.299*d[k]+0.587*d[k+1]+0.114*d[k+2];
-  const bm=backgroundMap(L,W,H);
-  // Penyeimbang putih: rata-rata warna piksel kertas dibuat netral (menghilangkan rona kuning/biru)
-  const COLOR = {tajam:{lo:56,s:1.25,w:1.13}, cerah:{lo:72,s:1.7,w:1.14}, bersih:{lo:0,s:1.08,w:1.1}, tinta:{lo:0,s:1,w:1.16}}[f];
-  let gr=1, gg0=1, gb=1;
-  if (COLOR){
-    let sr=0,sg=0,sb=0,n=0;
-    for (let y=0;y<H;y+=4) for (let x=0;x<W;x+=4){ const i=y*W+x, k=i*4; if (L[i]>0.85*bgAt(bm,x,y)){ sr+=d[k]; sg+=d[k+1]; sb+=d[k+2]; n++; } }
-    if (n>50){ sr/=n; sg/=n; sb/=n; const m=(sr+sg+sb)/3; gr=m/sr; gg0=m/sg; gb=m/sb; }
-  }
-  const curve = (v,lo) => { v=(v-lo)*255/(255-lo); return v<0?0:v>255?255:v; };
-  // Filter satu warna: v = kecerahan setelah kertas dibuat putih (0–255)
-  const tone = {
-    abu:    v => curve(v*1.12,56),
-    hp:     v => curve(v,48)<190?0:255,
-    halus:  v => { let t=(v-150)/65; t=t<0?0:t>1?1:t; return 255*t*t*(3-2*t); },      // tepi huruf tetap halus
-    pensil: v => { let k=(255-v)/255-0.09; k=k<0?0:k*3; return 255*(1-(k>1?1:k)); },   // goresan tipis digelapkan
-    tinta:  v => curve(v,90)
-  }[f];
-  for (let y=0,i=0;y<H;y++){
-    for (let x=0;x<W;x++,i++){
-      const k=i*4, m=255/bgAt(bm,x,y);
-      if (COLOR){
-        const {lo,s:S,w}=COLOR, q=m*w;
-        let r=curve(d[k]*gr*q,lo), gg=curve(d[k+1]*gg0*q,lo), b=curve(d[k+2]*gb*q,lo);
-        if (f==='tinta'){                         // piksel berwarna didorong ke putih, tinta hitam tetap
-          const mx=Math.max(r,gg,b), c=mx-Math.min(r,gg,b);
-          d[k]=d[k+1]=d[k+2]=tone(Math.min(255, mx+(c>25?(c-25)*2.2:0)));
-          continue;
-        }
-        const l=0.299*r+0.587*gg+0.114*b;
-        r=l+(r-l)*S; gg=l+(gg-l)*S; b=l+(b-l)*S;
-        d[k]=r<0?0:r>255?255:r; d[k+1]=gg<0?0:gg>255?255:gg; d[k+2]=b<0?0:b>255?255:b;
-      } else {
-        const v=L[i]*m;
-        d[k]=d[k+1]=d[k+2]=tone(v>255?255:v);
-      }
-    }
-  }
-  return img;
-}
-function rotateCanvas(src, rot){
-  rot=((rot%4)+4)%4; if (!rot) return src;
-  const sw=src.width, sh=src.height, c=rot%2?canvas(sh,sw):canvas(sw,sh), x=c.getContext('2d');
-  x.translate(c.width/2, c.height/2); x.rotate(rot*Math.PI/2); x.drawImage(src, -sw/2, -sh/2);
-  return c;
-}
-function imageDataToCanvas(id){ const c=canvas(id.width,id.height); c.getContext('2d').putImageData(id,0,0); return c; }
-
-/* Proses lengkap: sumber (ImageData) → potong → filter → putar → canvas */
-function processToCanvas(srcData, corners, filter, rot, maxSide){
-  const warped = warp(srcData, corners, maxSide);
-  applyFilter(warped, filter);
-  return rotateCanvas(imageDataToCanvas(warped), rot);
-}
-function getImageData(src, w, h){ const c=canvas(w,h), x=c.getContext('2d',{willReadFrequently:true}); x.drawImage(src,0,0,w,h); return x.getImageData(0,0,w,h); }
-
 /* ====== Impor foto ====== */
-async function importFile(file){
-  const bmp = await loadBitmap(file);
-  const bw = bmp.width||bmp.naturalWidth, bh = bmp.height||bmp.naturalHeight;
-  const sc = Math.min(1, MAX_ORIG/Math.max(bw,bh));
-  const w = Math.round(bw*sc), h = Math.round(bh*sc);
-  const c = canvas(w,h); c.getContext('2d').drawImage(bmp,0,0,w,h); closeBmp(bmp);
-  const orig = await toBlob(c, 'image/jpeg', 0.92);
-  const found = detectCorners(c, w, h), corners = found || fullCorners(w,h);
-  return {page:{id:uid(), orig, out:null, w, h, corners, rot:0, filter:defFilter}, canvas:c, found:!!found};
-}
-async function finalizePage(p, srcCanvas){
-  const data = getImageData(srcCanvas, p.w, p.h);
-  const out = processToCanvas(data, p.corners, p.filter, p.rot, MAX_ORIG);
-  p.out = await toBlob(out, 'image/jpeg', 0.9);
-  return p;
+async function importFile(file, o={}){   // file: foto dari kamera/galeri. Hasil: halaman + gambarnya untuk editor
+  const id=uid(), h=await olah('impor', {kunci:id, blob:file, ...o}, o.bmp?[o.bmp]:[]);
+  const page={id, orig:h.orig||null, out:h.out||null, w:h.w, h:h.h, corners:h.corners, tepi:h.tepi, rot:0, filter:defFilter};
+  return {page, gambar:h.gambar, found:h.found};
 }
 
 async function handleFiles(files, fromCamera){
   const satuan = mode==='tunggal' && !cur;     // di beranda, mode Tunggal: tiap foto menjadi file sendiri
   files = Array.from(files||[]).filter(f=>f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
   if (!files.length) return;
-  await ensureCV();
   if (files.length===1){
     busy(true,'Membuka foto…'); await tick();
     try{
-      const {page, canvas:c} = await importFile(files[0]);
+      const {page, gambar} = await importFile(files[0]);
       busy(false);
-      openEditor(page, {isNew:true, fromCamera, srcCanvas:c});
+      openEditor(page, {isNew:true, fromCamera, bmp:gambar});
     }catch(e){ busy(false); toast('Foto tidak bisa dibuka: '+e.message); }
     return;
   }
@@ -657,8 +425,7 @@ async function handleFiles(files, fromCamera){
   for (let i=0;i<files.length;i++){
     busy(true, `Memproses ${i+1} dari ${files.length}…`); await tick();
     try{
-      const {page, canvas:c} = await importFile(files[i]);
-      await finalizePage(page, c);
+      const {page} = await importFile(files[i], {langsung:{filter:defFilter}});
       if (satuan) setCur(null);
       await addPage(page); ok++;
     }catch(e){ console.warn(e); }
@@ -675,9 +442,10 @@ function saveOrder(){
   LS.set('order', docs.flatMap(d=>d.pages.map(p=>p.id)));
 }
 function setCur(d){ cur=d; pages=d?d.pages:[]; if (d) $('fname').value=d.name; }
-async function addPage(p){
-  if (!cur){ const t=Date.now(), d={id:uid(), name:autoName(t), t, pages:[]}; docs.unshift(d); setCur(d); perluNama.add(d.id); }
-  p.doc=cur.id; pages.push(p); await DB.put(p); saveOrder(); render();
+async function addPage(p, sesi){   // sesi: satu kali buka kamera; halamannya tetap masuk ke file yang sama walau kamera sudah ditutup
+  let d=sesi?sesi.doc:cur;
+  if (!d){ const t=Date.now(); d={id:uid(), name:autoName(t), t, pages:[]}; docs.unshift(d); if (!sesi || sesi.tampil()) setCur(d); perluNama.add(d.id); if (sesi) sesi.doc=d; }
+  p.doc=d.id; d.pages.push(p); await DB.put(p); saveOrder(); render();
 }
 async function removeDoc(d){
   docs=docs.filter(x=>x!==d);
@@ -787,19 +555,20 @@ $('btnClear').onclick = async (ev) => {
 };
 
 /* ====== Editor ====== */
-const ed = {page:null, isNew:false, fromCamera:false, bmp:null, srcData:null, corners:null, rot:0, filter:'tajam', step:1,
+const ed = {page:null, isNew:false, fromCamera:false, bmp:null, corners:null, tepi:null, rot:0, filter:'tajam', step:1,
   view:{k:1,ox:0,oy:0}, drag:-1, pointer:null, preview:null, previewBase:null};
 const cvs=$('cv'), ctx=cvs.getContext('2d');
 
 async function editExisting(p){
   busy(true,'Membuka halaman…'); await tick();
-  try{ const bmp=await loadBitmap(p.orig); busy(false); openEditor(p,{isNew:false, bmp}); }
+  try{ const [bmp]=await Promise.all([loadBitmap(p.orig), olah('muat',{kunci:p.id, blob:p.orig, w:p.w, h:p.h})]); busy(false); openEditor(p,{isNew:false, bmp}); }
   catch(e){ busy(false); toast('Halaman tidak bisa dibuka'); }
 }
 function openEditor(p, o){
   ed.page=p; ed.isNew=!!o.isNew; ed.fromCamera=!!o.fromCamera;
-  ed.bmp=o.srcCanvas||o.bmp; ed.srcData=null;
-  ed.corners=p.corners.map(c=>({...c})); ed.rot=p.rot||0; ed.filter=p.filter||defFilter;
+  ed.bmp=o.bmp;
+  ed.asli=p.orig?null:olah('asli',{kunci:p.id}); if (ed.asli) ed.asli.catch(()=>{});   // salinan foto asli dibuat di belakang layar
+  ed.corners=p.corners.map(c=>({...c})); ed.tepi=p.tepi||null; ed.tepiAda=null; ed.rot=p.rot||0; ed.filter=p.filter||defFilter;
   $('edTitle').textContent = ed.isNew ? `Halaman ${pages.length+1}` : `Halaman ${pages.indexOf(p)+1}`;
   $('editor').hidden=false; document.body.style.overflow='hidden';
   history.pushState({v:'ed'}, '');
@@ -808,15 +577,15 @@ function openEditor(p, o){
 function closeEditor(){
   $('editor').hidden=true; document.body.style.overflow='';
   if (ed.bmp && ed.bmp.close) ed.bmp.close();
-  ed.bmp=null; ed.srcData=null; ed.preview=null; ed.previewBase=null; ed.page=null;
+  olah('lepas').catch(()=>{});
+  ed.bmp=null; ed.asli=null; ed.preview=null; ed.previewBase=null; ed.page=null;
 }
-function srcData(){ if (!ed.srcData) ed.srcData=getImageData(ed.bmp, ed.page.w, ed.page.h); return ed.srcData; }
 
 function setStep(n){
   ed.step=n;
   $('toolsCrop').hidden = n!==1; $('toolsFilter').hidden = n!==2;
   $('edBack').hidden = n!==2;
-  $('edRot').hidden = n!==2;
+  $('edRot').hidden = n!==2; tepiSync();
   $('edSaveMore').hidden = !(n===2 && ed.isNew && ed.fromCamera && mode==='banyak');
   $('edAll').hidden = !(n===2 && !ed.isNew && pages.length>1);
   $('edNext').textContent = n===1 ? 'Lanjut' : 'Simpan';
@@ -846,16 +615,23 @@ function draw(){
   }
   const iw=ed.page.w, ih=ed.page.h, v=fit(iw,ih,w,h,28); ed.view=v;
   ctx.drawImage(ed.bmp, v.ox, v.oy, iw*v.k, ih*v.k);
-  const P=ed.corners.map(c=>({x:v.ox+c.x*v.k, y:v.oy+c.y*v.k}));
+  const P=ed.corners.map(c=>({x:v.ox+c.x*v.k, y:v.oy+c.y*v.k})), G=garisTepi(P, ed.tepi);
   // gelapkan area di luar kertas
   ctx.save(); ctx.beginPath(); ctx.rect(v.ox, v.oy, iw*v.k, ih*v.k);
-  ctx.moveTo(P[0].x,P[0].y); for (let i=3;i>=1;i--) ctx.lineTo(P[i].x,P[i].y); ctx.closePath();
+  G.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath();
   ctx.fillStyle='rgba(0,0,0,.5)'; ctx.fill('evenodd'); ctx.restore();
-  ctx.beginPath(); ctx.moveTo(P[0].x,P[0].y); for (let i=1;i<4;i++) ctx.lineTo(P[i].x,P[i].y); ctx.closePath();
+  ctx.beginPath(); G.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath();
   ctx.lineWidth=2; ctx.strokeStyle='#5d9ce2'; ctx.stroke();
   P.forEach((p,i)=>{ ctx.beginPath(); ctx.arc(p.x,p.y, ed.drag===i?16:12, 0, Math.PI*2); ctx.fillStyle='rgba(93,156,226,.35)'; ctx.fill(); ctx.lineWidth=2.5; ctx.strokeStyle='#fff'; ctx.stroke(); });
   if (ed.drag>=0) drawLoupe(P[ed.drag], ed.corners[ed.drag], w);
 }
+/* Garis keliling halaman: empat sudut, ditambah titik lengkung bila tepi kertasnya tidak lurus */
+function garisTepi(P, tepi){
+  const G=[];
+  P.forEach((a,s)=>{ G.push(a); const e=tepi&&tepi[s], b=P[(s+1)%4]; if (e) e.forEach((o,i)=>{ const u=(i+1)/(e.length+1), dx=b.x-a.x, dy=b.y-a.y; G.push({x:a.x+dx*u+dy*o, y:a.y+dy*u-dx*o}); }); });
+  return G;
+}
+function tepiSync(){ const b=$('edTepi'); b.hidden=!(ed.tepiAda=ed.tepiAda&&ed.tepiAda.id===ed.page.id?ed.tepiAda:ed.tepi?{id:ed.page.id, tepi:ed.tepi}:null); b.setAttribute('aria-pressed', !!ed.tepi); }
 function drawLoupe(p, c, sw){
   const R=58, Z=2.6, v=ed.view;
   let lx=p.x, ly=p.y-R-40; if (ly-R<4) ly=p.y+R+40;
@@ -895,20 +671,20 @@ function quadOk(c){ // cembung & cukup besar
   return Math.min(dist(c[0],c[1]),dist(c[1],c[2]),dist(c[2],c[3]),dist(c[3],c[0]))>20;
 }
 async function buildPreview(){
-  busy(true,'Merapikan…'); await tick();
+  busy(true,'Merapikan…');
   try{
-    ed.previewBase = warp(srcData(), ed.corners, MAX_PREVIEW);
-    renderPreview(); renderThumbs();
-  } finally { busy(false); }
+    ed.previewBase = await olah('pratinjau', {kunci:ed.page.id, corners:ed.corners, tepi:ed.tepi, maks:MAX_PREVIEW});
+    renderPreview(); busy(false); await tick(); if (ed.page && ed.step===2) renderThumbs();   // hasil tampil dulu, contoh filter menyusul
+  }catch(e){ console.warn(e); toast('Foto ini gagal dirapikan. Coba potret ulang.', 4000); } finally { busy(false); }
 }
 const filterHint = ()=>FILTER_NAMES[ed.filter]+': '+FILTER_HINTS[ed.filter];
 /* Contoh kecil hasil tiap filter dari halaman yang sedang dibuka */
 function renderThumbs(){
   const b=ed.previewBase, k=Math.min(1, 240/Math.max(b.width,b.height)), w=Math.max(1,Math.round(b.width*k)), h=Math.max(1,Math.round(b.height*k));
-  const small=canvas(w,h), x=small.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(imageDataToCanvas(b),0,0,w,h);
+  const small=canvas(w,h), x=small.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(Mesin.imageDataToCanvas(b),0,0,w,h);
   document.querySelectorAll('#toolsFilter [data-f]').forEach(el=>{
-    const id=x.getImageData(0,0,w,h); applyFilter(id, el.dataset.f);
-    const src=rotateCanvas(imageDataToCanvas(id), ed.rot), t=el.querySelector('canvas'), g=t.getContext('2d');
+    const id=x.getImageData(0,0,w,h); Mesin.applyFilter(id, el.dataset.f);
+    const src=Mesin.rotateCanvas(Mesin.imageDataToCanvas(id), ed.rot), t=el.querySelector('canvas'), g=t.getContext('2d');
     const z=Math.max(t.width/src.width, t.height/src.height);                       // penuhi kotak, ambil bagian atas
     g.imageSmoothingQuality='high'; g.drawImage(src, (t.width-src.width*z)/2, 0, src.width*z, src.height*z);
   });
@@ -916,19 +692,19 @@ function renderThumbs(){
 }
 function renderPreview(){
   const b=ed.previewBase; const copy=new ImageData(new Uint8ClampedArray(b.data), b.width, b.height);
-  applyFilter(copy, ed.filter);
-  ed.preview=rotateCanvas(imageDataToCanvas(copy), ed.rot);
+  Mesin.applyFilter(copy, ed.filter);
+  ed.preview=Mesin.rotateCanvas(Mesin.imageDataToCanvas(copy), ed.rot);
   $('edHint').textContent=filterHint();
   draw();
 }
 
 $('edDetect').onclick = async ()=>{
-  const cv=await ensureCV(); if (!cv) return;
-  const r=detectCorners(ed.bmp, ed.page.w, ed.page.h);
-  if (r){ ed.corners=r; draw(); toast('Tepi kertas terdeteksi'); }
+  let r=null; try{ r=await olah('cari', {kunci:ed.page.id}); }catch(e){ console.warn(e); }
+  if (r){ ed.corners=r.corners; ed.tepi=r.tepi; ed.tepiAda=null; tepiSync(); draw(); toast(r.tepi?'Tepi kertas terdeteksi, lengkungnya ikut diluruskan':'Tepi kertas terdeteksi'); }
   else toast('Tepi tidak ditemukan. Geser sudut secara manual.');
 };
-$('edFull').onclick = ()=>{ ed.corners=fullCorners(ed.page.w, ed.page.h); draw(); };
+$('edTepi').onclick = ()=>{ ed.tepi=ed.tepi?null:ed.tepiAda&&ed.tepiAda.tepi; tepiSync(); draw(); };
+$('edFull').onclick = ()=>{ ed.corners=fullCorners(ed.page.w, ed.page.h); ed.tepi=null; tepiSync(); draw(); };
 $('toolsFilter').innerHTML = Object.entries(FILTER_NAMES).map(([k,n])=>`<button class="fchip" data-f="${k}"><canvas width="144" height="168" aria-hidden="true"></canvas>${n}</button>`).join('');
 document.querySelectorAll('#toolsFilter [data-f]').forEach(b=>b.onclick=()=>{
   ed.filter=b.dataset.f;
@@ -947,7 +723,7 @@ $('edAll').onclick = async ()=>{ // simpan halaman ini, lalu pakai filter yang s
   const f=ed.filter, me=ed.page, others=pages.filter(p=>p!==me); await saveEditor(false);
   for (let i=0;i<others.length;i++){
     const p=others[i]; busy(true,`Menerapkan filter ${i+1} dari ${others.length}…`); await tick();
-    try{ const bmp=await loadBitmap(p.orig); p.filter=f; await finalizePage(p,bmp); closeBmp(bmp); if (p.url){ URL.revokeObjectURL(p.url); p.url=null; } await DB.put(p); }catch(e){ console.warn(e); }
+    try{ p.out=await olah('ulang', {blob:p.orig, w:p.w, h:p.h, corners:p.corners, tepi:p.tepi, filter:f, rot:p.rot}); p.filter=f; if (p.url){ URL.revokeObjectURL(p.url); p.url=null; } await DB.put(p); }catch(e){ console.warn(e); }
   }
   busy(false); render(); toast(`Filter ${FILTER_NAMES[f]} dipakai di semua halaman`);
 };
@@ -956,9 +732,9 @@ async function saveEditor(more){
   busy(true,'Menyimpan halaman…'); await tick();
   try{
     const p=ed.page;
-    p.corners=ed.corners.map(c=>({...c})); p.rot=ed.rot; p.filter=ed.filter;
-    const out=processToCanvas(srcData(), p.corners, p.filter, p.rot, MAX_ORIG);
-    p.out=await toBlob(out,'image/jpeg',0.9);
+    p.corners=ed.corners.map(c=>({...c})); p.tepi=ed.tepi; p.rot=ed.rot; p.filter=ed.filter;
+    if (!p.orig) p.orig=await ed.asli;
+    p.out=await olah('proses', {kunci:p.id, corners:p.corners, tepi:p.tepi, filter:p.filter, rot:p.rot});
     if (ed.filter!=='asli'){ defFilter=ed.filter; LS.set('filter', defFilter); }
     const punya=!!cur;
     if (ed.isNew) await addPage(p); else await updatePage(p);
@@ -1135,14 +911,15 @@ $('exShare').onclick = async ()=>{
 $('btnCam').onclick = ()=>camStart();
 
 /* ====== Kamera: mengenali halaman dan memotret otomatis ======
-   Halaman harus terlihat sebagai segi empat dan diam ±1 detik. Setelah memotret, kamera menunggu
-   halaman diganti (gambar berubah) sebelum memotret lagi, supaya halaman yang sama tidak terfoto dua kali. */
-const cam={stream:null, run:0, auto:LS.get('auto', true), last:null, still:0, sig:null, need:false, shots:0, shooting:false, had:false};
+   Kertas boleh terlipat, melengkung, atau sudutnya tertekuk; cukup terlihat utuh dan diam ±½ detik. Setelah memotret,
+   kamera menunggu halaman diganti (gambar berubah) sebelum memotret lagi, supaya halaman yang sama tidak terfoto dua kali.
+   Halaman dirapikan di belakang layar, jadi kamera bisa langsung dipakai untuk halaman berikutnya. */
+const cam={stream:null, run:0, auto:LS.get('auto', true), last:null, still:0, hilang:0, sig:null, need:false, shots:0, antre:0, urut:Promise.resolve(), shooting:false, had:false, video:false, sesi:null};
 const vid=$('camVid'), ov=$('camOv');
 async function camStart(){
-  loadCV().catch(()=>{});
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){ $('inCam').click(); return; }
-  const run=++cam.run; Object.assign(cam,{last:null,still:0,sig:null,need:false,shots:0,shooting:false,had:!!cur});
+  const run=++cam.run; Object.assign(cam,{last:null,still:0,hilang:0,sig:null,need:false,shots:0,antre:0,urut:Promise.resolve(),shooting:false,had:!!cur});
+  cam.sesi={doc:cur, selesai:false, tampil(){ return this.selesai || run===cam.run; }};
   $('cam').hidden=false; document.body.style.overflow='hidden'; camSync(); camMsg('Membuka kamera…');
   history.pushState({v:'cam'}, '');
   try{
@@ -1156,8 +933,7 @@ async function camStart(){
     history.back(); toast(e.name==='NotAllowedError' ? 'Izin kamera belum diberikan. Memakai kamera bawaan HP.' : 'Kamera langsung tidak bisa dibuka. Memakai kamera bawaan HP.', 4000);
     $('inCam').click(); return;
   }
-  camMsg('Menyiapkan deteksi halaman…');
-  loadCV().then(()=>camLoop(run)).catch(()=>{ if (run===cam.run) camMsg('Deteksi tidak tersedia. Potret manual.'); });
+  camLoop(run).catch(e=>{ console.warn(e); if (run===cam.run) camMsg('Deteksi tidak tersedia. Potret manual.'); });
 }
 function camStop(){
   cam.run++; if (cam.stream) cam.stream.getTracks().forEach(t=>t.stop());
@@ -1174,8 +950,10 @@ $('camTorch').onclick=async e=>{ const b=e.currentTarget, on=b.getAttribute('ari
 $('camClose').onclick=()=>history.back();
 $('camDone').onclick=()=>camFinish();
 $('camShot').onclick=()=>camShoot();
-function camFinish(){ // tutup kamera lalu tampilkan pindaian yang baru dibuat
-  const d=cur; camStop();
+async function camFinish(){ // tutup kamera, tunggu halaman yang masih dirapikan, lalu tampilkan pindaian yang baru dibuat
+  cam.sesi.selesai=true; camStop();
+  if (cam.antre){ busy(true,`Merapikan ${cam.antre} halaman…`); await cam.urut; busy(false); }
+  const d=cam.sesi.doc;
   if (cam.had || !d) history.back();
   else { history.replaceState({v:'doc', id:d.id}, ''); showDoc(d); }
 }
@@ -1190,66 +968,88 @@ function pageLike(c,w,h){
   for (let i=0;i<4;i++){ const p=c[i], a=c[(i+3)%4], b=c[(i+1)%4], cs=((a.x-p.x)*(b.x-p.x)+(a.y-p.y)*(b.y-p.y))/(dist(a,p)*dist(b,p)); if (Math.abs(cs)>0.5) return false; }   // sudut 60°–120°
   return true;
 }
-const STILL_MS=900;
+const STILL_MS=500, YAKIN=1.05, TAMPAK=.8;   // yakin: boleh memotret sendiri; tampak: garis ditampilkan, potret manual
+const kecilA=canvas(1,1), kecilB=canvas(1,1);
+/* Gambar kecil dari video: diperkecil oleh GPU dulu, baru dibaca, supaya bingkai video besar tidak perlu disalin utuh */
+function camKecil(w,h){
+  const k=192/Math.max(w,h), a=Math.round(w*k), b=Math.round(h*k);
+  if (kecilB.width!==a||kecilB.height!==b){ kecilA.width=a*2; kecilA.height=b*2; kecilB.width=a; kecilB.height=b; }
+  kecilA.getContext('2d').drawImage(vid,0,0,a*2,b*2);
+  const x=kecilB.getContext('2d',{willReadFrequently:true}); x.drawImage(kecilA,0,0,a,b); return x.getImageData(0,0,a,b);
+}
 async function camLoop(run){
   let t0=performance.now();
   while (run===cam.run){
-    await new Promise(r=>setTimeout(r,110));
-    const now=performance.now(), dt=Math.min(400, now-t0); t0=now;
+    await new Promise(r=>setTimeout(r,50));
     if (run!==cam.run) return;
+    const now=performance.now(), dt=Math.min(250, now-t0); t0=now;
     if (cam.shooting || !vid.videoWidth || document.hidden) continue;
-    const w=vid.videoWidth, h=vid.videoHeight, c=detectCorners(vid,w,h,true), ok=pageLike(c,w,h);
+    const w=vid.videoWidth, h=vid.videoHeight, g=camKecil(w,h);
+    const r=await intai('lihat', {px:g.data.buffer, w:g.width, h:g.height}, [g.data.buffer]); if (run!==cam.run) return;
+    if (cam.shooting) continue;
+    const c=r&&r.P.map(p=>({x:p.x*w,y:p.y*h})), ada=!!r&&r.skor>=TAMPAK&&pageLike(c,w,h), yakin=ada&&r.skor>=YAKIN;
     if (cam.need && (sigDiff(camSig(),cam.sig)>9)) { cam.need=false; cam.still=0; }
-    if (ok && cam.last && c.every((p,i)=>dist(p,cam.last[i])<0.018*Math.max(w,h))) cam.still+=dt; else cam.still=0;
-    cam.last=ok?c:null;
-    camDraw(ok?c:null, w, h, cam.auto&&!cam.need ? Math.min(1,cam.still/STILL_MS) : 0);
-    if (!ok) camMsg('Arahkan ke dokumen'); 
+    if (ada){
+      const l=cam.last, geser=l?Math.max(...c.map((p,i)=>dist(p,l.c[i])))/Math.max(w,h):1;
+      if (geser<0.03){ if (yakin) cam.still+=dt; } else cam.still=0;
+      const f=geser<0.03?.5:1;   // garis dihaluskan supaya tidak bergetar
+      cam.last={c:c.map((p,i)=>f<1?{x:l.c[i].x+(p.x-l.c[i].x)*f, y:l.c[i].y+(p.y-l.c[i].y)*f}:p), tepi:r.tepi, skor:r.skor}; cam.hilang=0;
+    } else if (++cam.hilang>3){ cam.last=null; cam.still=0; }   // satu-dua gambar yang meleset tidak mengulang hitungan
+    const l=cam.last;
+    camDraw(l&&l.c, w, h, cam.auto&&!cam.need ? Math.min(1,cam.still/STILL_MS) : 0, l&&l.tepi);
+    if (!l) camMsg(cam.need ? 'Tersimpan. Arahkan ke halaman berikutnya' : 'Arahkan ke dokumen');
     else if (cam.need) camMsg('Tersimpan. Ganti halaman berikutnya');
-    else if (!cam.auto) camMsg('Halaman terdeteksi. Tekan tombol potret');
+    else if (!cam.auto || l.skor<YAKIN) camMsg('Halaman terdeteksi. Tekan tombol potret');
     else { camMsg('Halaman terdeteksi. Tahan HP…'); if (cam.still>=STILL_MS) await camShoot(); }
   }
 }
-function camDraw(c, w, h, prog){
+function camDraw(c, w, h, prog, tepi){
   const r=$('camView').getBoundingClientRect(), d=Math.min(2,devicePixelRatio||1); 
   if (ov.width!==Math.round(r.width*d) || ov.height!==Math.round(r.height*d)){ ov.width=Math.round(r.width*d); ov.height=Math.round(r.height*d); }
   const x=ov.getContext('2d'); x.setTransform(d,0,0,d,0,0); x.clearRect(0,0,r.width,r.height); if (!c) return;
-  const k=Math.min(r.width/w, r.height/h), ox=(r.width-w*k)/2, oy=(r.height-h*k)/2, P=c.map(p=>[ox+p.x*k, oy+p.y*k]);
+  const k=Math.min(r.width/w, r.height/h), ox=(r.width-w*k)/2, oy=(r.height-h*k)/2, P=garisTepi(c,tepi).map(p=>[ox+p.x*k, oy+p.y*k]);
   x.beginPath(); P.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p)); x.closePath();
   x.fillStyle=`rgba(93,156,226,${0.15+0.25*prog})`; x.fill(); x.lineWidth=3; x.lineJoin='round'; x.strokeStyle='#5d9ce2'; x.stroke();
   if (prog>0){ // garis hijau mengelilingi halaman sebagai hitungan mundur
-    const len=P.reduce((s,p,i)=>{ const q=P[(i+1)%4]; return s+Math.hypot(q[0]-p[0],q[1]-p[1]); },0);
+    const len=P.reduce((s,p,i)=>{ const q=P[(i+1)%P.length]; return s+Math.hypot(q[0]-p[0],q[1]-p[1]); },0);
     x.setLineDash([len*prog,len]); x.lineWidth=6; x.strokeStyle='#3ddc84'; x.stroke(); x.setLineDash([]);
   }
 }
 async function camGrab(){ // foto resolusi penuh bila HP mendukung; kalau tidak, ambil dari video
   const tr=cam.stream.getVideoTracks()[0], w=vid.videoWidth, h=vid.videoHeight;
-  if (Math.max(w,h)<2200 && window.ImageCapture){
-    try{ const b=await Promise.race([new ImageCapture(tr).takePhoto(), new Promise((_,j)=>setTimeout(()=>j(new Error('lama')),4000))]); if (b && b.size) return b; }catch(e){ console.warn('takePhoto', e); }
+  if (Math.max(w,h)<2200 && window.ImageCapture && !cam.video){
+    try{ const b=await Promise.race([new ImageCapture(tr).takePhoto(), new Promise((_,j)=>setTimeout(()=>j(new Error('lama')),2500))]); if (b && b.size) return {blob:b}; }
+    catch(e){ console.warn('takePhoto', e); cam.video=true; }   // HP ini lambat/tidak bisa: halaman berikutnya langsung dari video
   }
-  const c=canvas(w,h); c.getContext('2d').drawImage(vid,0,0,w,h); return toBlob(c,'image/jpeg',0.95);
+  try{ return {bmp:await createImageBitmap(vid)}; }catch(e){ const c=canvas(w,h); c.getContext('2d').drawImage(vid,0,0,w,h); return {blob:await toBlob(c,'image/jpeg',0.95)}; }
 }
 async function camShoot(){
   if (cam.shooting || !cam.stream || !vid.videoWidth) return;
-  const run=cam.run, live=cam.last, lw=vid.videoWidth, lh=vid.videoHeight; cam.shooting=true; $('camShot').disabled=true; camMsg('Memotret… tahan HP');
+  const run=cam.run, l=cam.last, lw=vid.videoWidth, lh=vid.videoHeight; cam.shooting=true; $('camShot').disabled=true; camMsg('Memotret… tahan HP');
+  const kamera=l&&{skor:l.skor, tepi:l.tepi, rasio:lw/lh, P:l.c.map(p=>({x:p.x/lw,y:p.y/lh}))};
   try{
-    const blob=await camGrab(); if (run!==cam.run) return;
+    const {blob,bmp}=await camGrab(); if (run!==cam.run) return;
     $('camFlash').classList.remove('on'); void $('camFlash').offsetWidth; $('camFlash').classList.add('on'); if (navigator.vibrate) navigator.vibrate(40);
     cam.sig=camSig(); cam.need=true; cam.still=0;
-    const {page, canvas:src, found}=await importFile(blob); if (run!==cam.run) return;
-    if (!found && live && Math.abs(page.w/page.h-lw/lh)<0.03){ const k=page.w/lw; page.corners=live.map(p=>({x:p.x*k,y:p.y*k})); }   // pakai deteksi dari video
     if (mode==='tunggal'){
+      const {page, gambar}=await importFile(blob,{bmp,kamera}); if (run!==cam.run) return;
       camStop();
-      const buka=()=>openEditor(page,{isNew:true, srcCanvas:src, step:2});
+      const buka=()=>openEditor(page,{isNew:true, bmp:gambar, step:2});
       addEventListener('popstate', ()=>setTimeout(buka,0), {once:true}); history.back();
       return;
     }
-    await finalizePage(page, src); if (run!==cam.run) return;
-    await addPage(page); cam.shots++;
-    if (!page.url) page.url=URL.createObjectURL(page.out); $('camThumb').src=page.url; camSync();
+    /* Mode Banyak: halaman masuk antrean, kamera langsung siap untuk halaman berikutnya */
+    cam.shots++; cam.antre++; camSync(); const sesi=cam.sesi;
+    const jadi=importFile(blob,{bmp,kamera,langsung:{filter:defFilter}}); jadi.catch(()=>{});
+    cam.urut=cam.urut.then(async()=>{
+      try{ const {page}=await jadi; await addPage(page, sesi); if (!page.url) page.url=URL.createObjectURL(page.out); $('camThumb').src=page.url; }
+      catch(e){ console.warn(e); cam.shots=Math.max(0,cam.shots-1); toast('Satu halaman gagal disimpan. Potret ulang.', 4000); }
+      finally{ cam.antre--; if (!$('cam').hidden) camSync(); }
+    });
   }catch(e){ console.warn(e); toast('Gagal memotret: '+e.message, 4000); }
   finally{ cam.shooting=false; $('camShot').disabled=false; }
 }
-$('btnGal').onclick = ()=>{ loadCV().catch(()=>{}); $('inGal').click(); };
+$('btnGal').onclick = ()=>$('inGal').click();
 $('inCam').onchange = e=>{ const f=e.target.files; handleFiles(f, true).finally(()=>e.target.value=''); };
 $('inGal').onchange = e=>{ const f=e.target.files; handleFiles(f, false).finally(()=>e.target.value=''); };
 $('fname').onchange = e=>{ if (!cur) return; cur.name=e.target.value=safeName(e.target.value); saveOrder(); };

@@ -1,11 +1,11 @@
 // PindaiDok service worker — offline-first.
 // Naikkan VERSI setiap kali file aplikasi diubah agar pengguna mendapat versi baru.
-const VERSI = 'pindaidok-v11';
-const SHELL = ['./', './index.html', './edit.html', './kompres.html', './riwayat.html', './common.js', './nama.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
+const VERSI = 'pindaidok-v12';
+const SHELL = ['./', './index.html', './edit.html', './kompres.html', './riwayat.html', './common.js', './mesin.js', './nama.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
                './vendor/jspdf.umd.min.js', './vendor/jszip.min.js',
                './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/pdf-lib.min.js'];
 // File besar disimpan ke cache saat pertama kali dipakai, bukan saat instal:
-// vendor/opencv.js (deteksi tepi ±10 MB), vendor/docx.umd.js (Word), vendor/tess/* (OCR ±5,6 MB),
+// vendor/docx.umd.js (Word), vendor/tess/* (OCR ±5,6 MB),
 // vendor/pdf-lib-enc.min.js (kunci kata sandi).
 
 self.addEventListener('install', e => {
